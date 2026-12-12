@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#F7F5EF">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="BookNest — a personal reading and learning environment.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BookNest">
+  <title>BookNest</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+  <!-- Apply the saved theme before first paint so there is no light/dark flash. -->
+  <script>
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('bn.settings.v1') || '{}');
+        var t = s.theme === 'light' || s.theme === 'dark' ? s.theme : 'system';
+        document.documentElement.setAttribute('data-theme', t);
+        var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0F1613' : '#F7F5EF');
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/screens.css">
+  <link rel="stylesheet" href="css/reader.css">
+
+  <!-- Typefaces (Newsreader + Instrument Sans). Loaded without blocking: if offline or blocked,
+       the system serif/sans fallbacks in tokens.css are used and everything still works. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" media="print" onload="this.media='all'"
+        href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&display=swap">
+</head>
+<body>
+  <div id="boot" class="boot" role="status">
+    <div class="boot__inner" id="boot-inner">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 25.5c-2.6-2-6.2-2.7-10-2.2V9.6c3.8-.5 7.4.2 10 2.2z" fill="currentColor"/><path d="M16 25.5c2.6-2 6.2-2.7 10-2.2V9.6c-3.8-.5-7.4.2-10 2.2z" fill="currentColor" opacity=".72"/><path d="M14.2 3.5h3.6v11.6L16 13.7l-1.8 1.4z" fill="#86553A"/></svg>
+      <span>BookNest</span>
+    </div>
+  </div>
+
+  <div id="app"><main id="view" tabindex="-1"></main></div>
+  <nav id="tabbar" class="tabbar" aria-label="Primary"></nav>
+  <div id="minitimer"></div>
+  <div id="layer-sheets" class="sheet-root"></div>
+  <div id="layer-toasts" class="toast-root" aria-live="polite"></div>
+
+  <noscript><p style="padding:24px;font-family:sans-serif">BookNest needs JavaScript to run.</p></noscript>
+
+  <script>
+    /* If the app fails to start, show why instead of a blank screen. */
+    window.__bnBootFail = function (msg) {
+      var el = document.getElementById('boot'); if (!el) return;
+      el.innerHTML = '<div class="boot__err"><h2>BookNest couldn’t start</h2><p>' + String(msg || 'Unknown error').replace(/</g, '&lt;') +
+        '</p><p style="margin:16px 0"><button class="btn btn--primary" onclick="location.reload()">Reload</button></p>' +
+        '<p class="small" style="color:var(--text-2)">Your books and notes are stored in this browser and have not been touched. ' +
+        'If this keeps happening, make sure you opened the same address as before (same host and port).</p></div>';
+    };
+    window.addEventListener('error', function (e) { if (document.getElementById('boot')) window.__bnBootFail(e.message); });
+    window.addEventListener('unhandledrejection', function (e) { if (document.getElementById('boot')) window.__bnBootFail(e.reason && e.reason.message || e.reason); });
+  </script>
+  <script type="module" src="js/main.js" onerror="window.__bnBootFail('The app files could not be loaded. Are you running the local server?')"></script>
+</body>
+</html>

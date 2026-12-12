@@ -1,0 +1,92 @@
+/* ==========================================================================
+   Reader: full-screen reading surface. Chrome overlays the page and tucks away.
+   ========================================================================== */
+
+.reader {
+  --rd-bg: #FBF9F3; --rd-fg: #232B26; --rd-chrome: #FEFDF9; --rd-chrome-fg: #202A25; --rd-line: #E1DCCD; --rd-dim: #7D867E; --rd-accent: #183C32;
+  --top-h: 52px; --bottom-h: 36px;
+  position: fixed; inset: 0; background: var(--rd-bg); color: var(--rd-fg); overflow: hidden; z-index: 1;
+}
+.reader[data-rtheme="sepia"] { --rd-bg: #F1E7D0; --rd-fg: #3E3326; --rd-chrome: #F7EFDC; --rd-chrome-fg: #3E3326; --rd-line: #DDCFAE; --rd-dim: #8A7A60; --rd-accent: #7A4A2B; }
+.reader[data-rtheme="night"] { --rd-bg: #121816; --rd-fg: #D6D3C7; --rd-chrome: #1B2420; --rd-chrome-fg: #E9E6DB; --rd-line: #2A3630; --rd-dim: #7A857D; --rd-accent: #A6B49D; }
+
+/* stage: the page area, leaving room for the always-visible running head/foot */
+.rd-stage { position: absolute; left: 0; right: 0; top: calc(var(--safe-t) + var(--top-h) * 0.55); bottom: calc(var(--safe-b) + var(--bottom-h)); }
+.rd-run { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; letter-spacing: 0.04em; color: var(--rd-dim); pointer-events: none; padding: 0 56px; }
+.rd-run--top { top: calc(var(--safe-t) + 6px); }
+.rd-run--bottom { bottom: calc(var(--safe-b) + 10px); font-variant-numeric: tabular-nums; }
+.rd--chrome .rd-run { opacity: 0; }
+
+/* chrome bars */
+.rd-top, .rd-bottom { position: absolute; left: 0; right: 0; z-index: 5; background: var(--rd-chrome); color: var(--rd-chrome-fg); transition: transform var(--dur-2) var(--ease), opacity var(--dur-2); box-shadow: 0 0 0 1px var(--rd-line); }
+.rd-top { top: 0; display: flex; align-items: center; gap: 4px; padding: calc(var(--safe-t) + 4px) 8px 4px; min-height: calc(var(--safe-t) + var(--top-h)); transform: translateY(-105%); opacity: 0; pointer-events: none; }
+.rd-bottom { bottom: 0; padding: 6px 12px calc(var(--safe-b) + 6px); transform: translateY(105%); opacity: 0; pointer-events: none; }
+.rd--chrome .rd-top, .rd--chrome .rd-bottom { transform: none; opacity: 1; pointer-events: auto; }
+.rd-top .iconbtn, .rd-bottom .iconbtn { color: inherit; }
+.rd-title { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); line-height: 1.2; }
+.rd-title strong { font-family: var(--font-serif); font-weight: 500; font-size: 15px; }
+.rd-title .small { color: var(--rd-dim); font-size: 12px; }
+.rd-timer { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--rd-line); color: var(--rd-chrome-fg); }
+.rd-timer.is-running { background: var(--rd-accent); color: var(--rd-bg); border-color: transparent; }
+.rd-timer.is-paused { border-style: dashed; }
+#rd-bm.is-on { color: var(--brown); }
+.rd-seek { display: flex; align-items: center; gap: 4px; }
+.rd-seek input[type="range"] { flex: 1; min-width: 0; height: 32px; accent-color: var(--rd-accent); background: transparent; }
+.rd-tools { display: flex; align-items: center; justify-content: space-around; gap: 4px; padding-top: 2px; }
+.rd-tool { display: grid; justify-items: center; gap: 2px; min-width: 56px; min-height: 48px; padding: 4px 6px; font-size: 11px; font-weight: 600; color: var(--rd-chrome-fg); border-radius: 10px; }
+.rd-tool:active { background: color-mix(in srgb, var(--rd-dim) 20%, transparent); }
+.rd-zoom { display: inline-flex; align-items: center; }
+.rd-zoomval { min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* focus mode: nothing but the page */
+.rd--focus .rd-run--top, .rd--focus .rd-run--bottom { opacity: 0.55; }
+
+.rd-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--rd-dim); background: var(--rd-bg); z-index: 4; }
+.rd-error { position: absolute; inset: 0; z-index: 6; background: var(--rd-bg); padding: calc(var(--safe-t) + 80px) var(--gutter) var(--gutter); }
+.rd-hint { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 64px); transform: translateX(-50%); z-index: 7; background: var(--rd-chrome-fg); color: var(--rd-chrome); padding: 10px 16px; border-radius: 999px; font-size: 13px; max-width: 88vw; text-align: center; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); pointer-events: none; }
+
+/* EPUB selection bar */
+.rd-selbar { position: absolute; left: 12px; right: 12px; bottom: calc(var(--safe-b) + 14px); z-index: 8; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; background: var(--rd-chrome); color: var(--rd-chrome-fg); border: 1px solid var(--rd-line); border-radius: 16px; padding: 10px 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); }
+.rd-selbar .swatch { width: 34px; height: 34px; }
+.rd-selbar .btn--secondary { background: transparent; color: inherit; border-color: var(--rd-line); }
+.rd-selbar .iconbtn { color: inherit; }
+
+/* EPUB host: margins come from --epub-pad */
+.epub__host { position: absolute; inset: 0; padding: 0 var(--epub-pad, 22px); }
+.epub__host .epub-container { margin: 0 auto; }
+
+/* PDF: one page at a time, centred; zoomed pages pan inside .pdf__scroll */
+.pdf__scroll { position: absolute; inset: 0; overflow: auto; display: grid; justify-content: center; align-content: start; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+.pdf__scroll::-webkit-scrollbar { display: none; }
+.pdf__sizer { margin: 8px auto; position: relative; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); background: #fff; }
+.pdf__canvas { display: block; }
+/* A PDF page is a picture: sepia and night are applied as a colour filter, which keeps the page legible */
+.reader[data-format="pdf"][data-rtheme="sepia"] .pdf__canvas { filter: sepia(0.42) saturate(0.9) contrast(0.96); }
+.reader[data-format="pdf"][data-rtheme="night"] .pdf__canvas { filter: invert(0.9) hue-rotate(180deg) contrast(0.92) brightness(0.95); }
+.reader[data-format="pdf"][data-rtheme="night"] .pdf__sizer { background: #1b1f1d; box-shadow: none; }
+.reader[data-format="pdf"][data-rtheme="sepia"] .pdf__sizer { background: #f1e7d0; }
+
+/* Reading-session button (PDF) and the Finish sheet */
+.rd-study { position: relative; }
+.rd-study.is-tracking::after, .rd-study.is-paused::after { content: ""; position: absolute; top: 6px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: #3E9B63; }
+.rd-study.is-paused::after { background: var(--rd-dim); }
+@media (max-width: 480px) { /* six tools in the PDF footer: keep them all on screen on any phone */
+  .rd-tools { gap: 0; }
+  .rd-tools .rd-tool { min-width: 44px; padding: 4px 0; font-size: 10px; white-space: nowrap; }
+  .rd-zoom .iconbtn { width: 34px; }
+  .rd-zoomval { min-width: 36px; }
+}
+@media (max-width: 345px) {
+  .rd-tools .rd-tool { min-width: 38px; font-size: 9.5px; }
+  .rd-zoom .iconbtn { width: 30px; }
+  .rd-zoomval { min-width: 32px; font-size: 11px; }
+}
+.fin__stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin-bottom: var(--s3); }
+.fin__stats > div { display: grid; gap: 2px; align-content: start; }
+.fin__stats strong { font-size: 26px; font-weight: 600; line-height: 1.1; }
+.fin__list { margin-top: var(--s4); }
+.fin__row { gap: var(--s3); }
+.fin__row .grow { padding: var(--s3) 0; }
+.fin__skipped { margin-top: var(--s5); }
+.fin__skipped summary { cursor: pointer; font-weight: 600; font-size: var(--t-small); color: var(--text-2); padding: var(--s2) 0; }
+.fin__discard { margin-top: var(--s6); }

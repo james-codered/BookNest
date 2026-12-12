@@ -1,0 +1,132 @@
+/* ==========================================================================
+   BookNest — design tokens
+   Palette: forest, paper, ivory, sage, olive, one restrained clay-brown.
+   Dark mode is designed separately (deep green-black, warm off-white),
+   not an inversion of the light theme.
+   ========================================================================== */
+
+:root {
+  /* Type */
+  --font-serif: "Newsreader", "Iowan Old Style", "Charter", "Noto Serif", Georgia, "Times New Roman", serif;
+  --font-sans: "Instrument Sans", system-ui, -apple-system, "Roboto", "Segoe UI", "Helvetica Neue", sans-serif;
+
+  /* Type scale (deliberate, small): micro · small · body · lead · h3 · h2 · h1 · display */
+  --t-micro: 0.6875rem;   /* 11px — kicker labels */
+  --t-small: 0.8125rem;   /* 13px — supporting text */
+  --t-body: 0.9375rem;    /* 15px — UI text */
+  --t-lead: 1.0625rem;    /* 17px — serif body / list titles */
+  --t-h3: 1.1875rem;      /* 19px */
+  --t-h2: 1.4375rem;      /* 23px */
+  --t-h1: 1.8125rem;      /* 29px */
+  --t-display: 2.25rem;   /* 36px — greeting, creator name */
+
+  /* Space (4px grid) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+  --s7: 32px; --s8: 40px; --s9: 56px;
+  --gutter: 20px;
+
+  /* Shape */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 16px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 300ms;
+
+  /* Layout */
+  --tabbar-h: 60px;
+  --col: 600px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+
+  /* Highlight colours (reader) */
+  --hl-ochre: #E3B53F;
+  --hl-sage: #8FAE7E;
+  --hl-clay: #CB7F5E;
+  --hl-slate: #7F9BB5;
+}
+
+/* ---------- Light ---------- */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F7F5EF;          /* paper */
+  --bg-sunk: #EFEBDF;     /* ivory */
+  --surface: #FEFDF9;     /* warm white */
+  --surface-2: #F3F0E6;
+  --text: #202A25;        /* ink */
+  --text-2: #56615A;      /* secondary */
+  --text-3: #7D867E;      /* hints, placeholders (non-essential) */
+  --line: #E1DCCD;
+  --line-strong: #C8C2AF;
+  --accent: #183C32;      /* forest */
+  --accent-hover: #102B24;
+  --accent-ink: #F7F5EF;
+  --accent-soft: #DDE4D6; /* sage wash */
+  --sage: #A6B49D;
+  --olive: #66744F;
+  --brown: #86553A;       /* the one warm accent */
+  --brown-soft: #EEE1D3;
+  --danger: #A23B2C;
+  --danger-soft: #F3DDD8;
+  --ok: #3F6B4E;
+  --ribbon: #86553A;
+  --scrim: rgba(18, 28, 23, 0.46);
+  --shadow-sheet: 0 -10px 40px -12px rgba(18, 28, 23, 0.28);
+  --shadow-cover: 0 1px 2px rgba(20, 30, 25, 0.2), 0 8px 16px -8px rgba(20, 30, 25, 0.35);
+  --meta-theme: #F7F5EF;
+}
+
+/* ---------- Dark ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0F1613;
+  --bg-sunk: #0B110E;
+  --surface: #17211C;
+  --surface-2: #1E2A24;
+  --text: #E9E6DB;
+  --text-2: #A9B2AA;
+  --text-3: #7A857D;
+  --line: #25312B;
+  --line-strong: #364640;
+  --accent: #A6B49D;
+  --accent-hover: #BDC9B5;
+  --accent-ink: #0F2119;
+  --accent-soft: #1F3029;
+  --sage: #7F8F76;
+  --olive: #9AAA82;
+  --brown: #D3A383;
+  --brown-soft: #2B211A;
+  --danger: #E58F80;
+  --danger-soft: #331D19;
+  --ok: #8DB89B;
+  --ribbon: #D3A383;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-sheet: 0 -10px 40px -12px rgba(0, 0, 0, 0.7);
+  --shadow-cover: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.7);
+  --meta-theme: #0F1613;
+}
+
+/* Follow the system when the user chose "System" (data-theme="system"). */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+    --bg: #0F1613; --bg-sunk: #0B110E; --surface: #17211C; --surface-2: #1E2A24;
+    --text: #E9E6DB; --text-2: #A9B2AA; --text-3: #7A857D;
+    --line: #25312B; --line-strong: #364640;
+    --accent: #A6B49D; --accent-hover: #BDC9B5; --accent-ink: #0F2119; --accent-soft: #1F3029;
+    --sage: #7F8F76; --olive: #9AAA82; --brown: #D3A383; --brown-soft: #2B211A;
+    --danger: #E58F80; --danger-soft: #331D19; --ok: #8DB89B; --ribbon: #D3A383;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --shadow-sheet: 0 -10px 40px -12px rgba(0, 0, 0, 0.7);
+    --shadow-cover: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.7);
+    --meta-theme: #0F1613;
+  }
+}
+
+@media (min-width: 640px) {
+  :root { --gutter: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; }
+}
