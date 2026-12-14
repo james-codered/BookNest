@@ -56,7 +56,6 @@ export async function mount(root, [id], ctx) {
         <button type="button" class="rd-tool" data-contents>${icon('list', 22)}<span>Contents</span></button>
         <button type="button" class="rd-tool" data-notes>${icon('note', 22)}<span>Notes</span></button>
         ${format === 'pdf' ? `<button type="button" class="rd-tool" data-passage>${icon('quote', 22)}<span>Passage</span></button>
-        <button type="button" class="rd-tool" data-extract-test><span>TXT</span><span>Text test</span></button>
         <span class="rd-zoom"><button type="button" class="iconbtn" data-zoom-out aria-label="Zoom out">${icon('zoom-out', 22)}</button><button type="button" class="rd-zoomval" data-zoom-fit id="rd-zoomval" aria-label="Fit to width">100%</button><button type="button" class="iconbtn" data-zoom-in aria-label="Zoom in">${icon('zoom-in', 22)}</button></span>` : ''}
         <button type="button" class="rd-tool" data-focus>${icon('maximize', 22)}<span>Focus</span></button>
         ${format === 'pdf' ? `<button type="button" class="rd-tool rd-study" data-finish id="rd-study" aria-label="Finish reading session"></button>` : ''}
@@ -374,20 +373,6 @@ export async function mount(root, [id], ctx) {
   delegate(root, 'click', '[data-contents]', () => engine && openContents());
   delegate(root, 'click', '[data-notes]', () => openNotes());
   delegate(root, 'click', '[data-passage]', () => openNoteEditor({ kind: 'quote' }));
-  delegate(root, 'click', '[data-extract-test]', async () => {
-    if (!engine || format !== 'pdf') return;
-    const button = $('[data-extract-test]', root);
-    if (button) button.disabled = true;
-    try {
-      const result = await engine.getPageText(engine.page);
-      const body = result.text
-        ? `<p class="small">PDF page ${result.page} · ${result.itemCount} text items</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;padding:12px;background:var(--surface-2);border-radius:10px">${esc(result.text)}</pre>`
-        : `<p>No selectable text was extracted from PDF page ${result.page}. This page may be scanned or image-only.</p>`;
-      openSheet({ title: 'Local PDF text test', body, tall: true });
-    } catch (e) {
-      openSheet({ title: 'Local PDF text test', body: `<p>Extraction failed: ${esc(e && e.message ? e.message : 'Unknown error')}</p>` });
-    } finally { if (button) button.disabled = false; }
-  });
   delegate(root, 'click', '[data-focus]', () => toggleFocus(true));
   delegate(root, 'click', '[data-finish]', onStudyButton);
   delegate(root, 'click', '[data-zoom-in]', () => engine && engine.zoomIn());

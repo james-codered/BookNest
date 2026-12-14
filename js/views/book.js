@@ -61,7 +61,7 @@ export function mount(root, [id], ctx) {
           <button type="button" class="btn btn--secondary grow" data-note>${raw(icon('pencil', 18))}Write a note</button>
         </div>
         ${b.needsFile ? html`<p class="notice notice--info">${raw(icon('info', 18))}<span>The file isn’t stored on this device (for example after restoring a backup). Attach it again and BookNest picks up exactly where you were.</span></p>` : ''}
-      </section>
+      </div>
 
       <section aria-label="Reading plan">
         <div class="section-head"><span class="kicker">Plan</span></div>
@@ -90,7 +90,7 @@ export function mount(root, [id], ctx) {
 
       <section aria-label="Recall">
         <div class="section-head"><span class="kicker">What you remember</span><span class="small muted" style="order:3">${recalls.length || ''}</span></div>
-        ${recalls.length ? html`<ul class="list">${recalls.slice(0, 3).map((r) => html`<li><div class="item"><div class="grow"><span class="kicker">${fmtDate(r.createdAt)}${r.understood ? ' · understood' : ''}</span><p class="serif clamp-3" style="font-size:var(--t-lead)">${r.keyIdea || excerpt(r.remembered, 140)}</p></div></div></li>`)}</ul>`
+        ${recalls.length ? html`<ul class="list">${recalls.slice(0, 3).map((r) => html`<li><div class="item"><div class="grow"><span class="kicker">${fmtDate(r.createdAt)}${r.understood ? ' · understood' : ''}</span><p class="serif clamp-3" style="font-size:var(--t-lead)">${excerpt(r.text || r.keyIdea || r.remembered, 140)}</p></div></div></li>`)}</ul>`
           : html`<p class="muted small">After a reading session, write what stayed with you. It’s the best way to keep it.</p>`}
         <button type="button" class="btn btn--secondary btn--sm mt-3" data-recall>${raw(icon('lightbulb', 16))}Recall something now</button>
       </section>
