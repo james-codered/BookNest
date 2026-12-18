@@ -10,6 +10,8 @@ import { engineStatus, prefetchAll, removeEngineCache, VERSIONS } from '../engin
 import { toast, confirmDialog, openSheet } from '../ui.js';
 import { minutesPicker, bindMinutes } from '../widgets.js';
 import { logoEgg } from '../egg.js';
+import * as reminders from '../reminders.js';
+import { openRemindersSheet } from './reminders.js';
 
 export const APP_VERSION = '1.2.0';
 
@@ -24,10 +26,18 @@ export async function mount(root, _p, ctx) {
   function render() {
     const s = getSettings(); const r = s.reader;
     const since = backup.daysSinceBackup();
-    const counts = { books: store.activeBooks().length, notes: store.list('notes').length, hl: store.list('highlights').length, sessions: store.list('sessions').length };
-    const hasData = counts.books + counts.notes + counts.hl + counts.sessions > 0;
+    const counts = {
+      books: store.activeBooks().length,
+      notes: store.list('notes').length,
+      hl: store.list('highlights').length,
+      sessions: store.list('sessions').length,
+      study: store.list('studySessions').length,
+      voices: store.list('voiceNotes').length,
+    };
+    const hasData = counts.books + counts.notes + counts.hl + counts.sessions + counts.study + counts.voices > 0;
     const seg = (name, opts, cur) => html`<div class="seg" data-g="${name}" role="group">${opts.map(([v, l]) => html`<button type="button" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${l}</button>`)}</div>`;
-    const notif = 'Notification' in window ? Notification.permission : 'unsupported';
+    const remSummary = reminders.reminderStatusSummary(s.reminders);
+    const remPausedOrSnoozed = reminders.isPaused(s.reminders) || reminders.isSnoozed(s.reminders);
 
     setHTML(page, html`
       <a class="backlink" href="#/home">${raw(icon('chevron-left', 18))}Home</a>
@@ -46,24 +56,35 @@ export async function mount(root, _p, ctx) {
         <label class="switch-row"><span class="switch-row__text"><strong>Pause when I leave the app</strong><small>Time away from the screen is never counted as reading.</small></span><span class="switch"><input type="checkbox" data-sw="pauseAway" ${s.pauseAway ? 'checked' : ''}><span class="switch__track"></span></span></label>
         <label class="switch-row"><span class="switch-row__text"><strong>Vibrate and chime when time is up</strong><small>Works while BookNest is open.</small></span><span class="switch"><input type="checkbox" data-sw="alertOnFinish" ${s.alertOnFinish ? 'checked' : ''}><span class="switch__track"></span></span></label></section>
 
-      <section><div class="section-head"><span class="kicker">Reminders</span></div>
-        <div class="notice notice--info">${raw(icon('bell', 18))}<div><strong>Honest note on notifications.</strong> BookNest is a web app with no server, so it can’t wake your phone at a set time. What it can do:
-          <ul class="plain"><li>alert you when a session ends while the app is in the background${notif === 'granted' ? ' (allowed)' : notif === 'denied' ? ' (blocked in browser settings)' : notif === 'unsupported' ? ' (not supported here)' : ''}</li><li>give you a daily reminder for your phone’s own calendar app, which <em>can</em> ring on time.</li></ul></div></div>
-        <div class="row mt-3" style="gap:12px;flex-wrap:wrap">${notif === 'default' ? html`<button type="button" class="btn btn--secondary btn--sm" data-notif>Allow session-end alerts</button>` : ''}
-          <label class="field" style="min-width:130px"><span class="field__label">Reminder time</span><input class="input" type="time" id="pr-rtime" value="${s.reminderTime}"></label>
-          <button type="button" class="btn btn--secondary btn--sm" data-ics style="align-self:flex-end">${raw(icon('calendar', 16))}Add daily reminder (.ics)</button></div></section>
+      <section><div class="section-head"><span class="kicker">Study reminders</span></div>
+        <div class="card stack">
+          <div class="row row--between" style="gap:12px;align-items:flex-start">
+            <div class="row" style="gap:10px;align-items:flex-start">
+              ${raw(icon('bell', 18))}
+              <div>
+                <strong>${remSummary.label}</strong>
+                <p class="small muted mt-1">${remSummary.detail}</p>
+              </div>
+            </div>
+          </div>
+          <div class="rem-actions">
+            <button type="button" class="btn btn--primary btn--sm" data-reminders>${s.reminders.enabled ? 'Manage reminders' : 'Set up reminders'}</button>
+            ${s.reminders.enabled && remPausedOrSnoozed ? html`<button type="button" class="btn btn--secondary btn--sm" data-reminders-resume>Resume now</button>` : ''}
+            <button type="button" class="btn btn--secondary btn--sm" data-ics>${raw(icon('calendar', 16))}Calendar alarm (.ics)</button>
+          </div>
+        </div></section>
 
       <section><div class="section-head"><span class="kicker">Backup</span></div>
         ${hasData && (since === null || since > 14) ? html`<div class="notice">${raw(icon('shield-check', 18))}<span>${since === null ? 'You haven’t backed up yet.' : `Your last backup was ${since} days ago.`} Your library lives only on this device, so a backup is your safety net.</span></div>` : ''}
         <p class="small muted mt-2">${s.lastBackupAt ? 'Last backup: ' + fmtDate(s.lastBackupAt, true) : 'No backup made yet.'}</p>
         <div class="stack mt-3">
-          <button type="button" class="btn btn--secondary btn--block" data-export-zip ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}${busy === 'zip' ? 'Preparing…' : 'Full backup (.zip, with book files)'}</button>
+          <button type="button" class="btn btn--secondary btn--block" data-export-zip ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}${busy === 'zip' ? 'Preparing…' : 'Full backup (.zip, with books & audio)'}</button>
           <button type="button" class="btn btn--secondary btn--block" data-export-json ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}Notes &amp; progress only (.json, small)</button>
           <button type="button" class="btn btn--secondary btn--block" data-restore ${busy ? 'disabled' : ''}>${raw(icon('upload', 18))}${busy === 'restore' ? 'Restoring…' : 'Restore from a backup'}</button></div>
-        <p class="small muted mt-3">Restoring merges: nothing here is deleted, and a backed-up item replaces the one on this device only when it’s newer. A .json restore brings back everything except the book files; BookNest will ask you to attach those again.</p></section>
+        <p class="small muted mt-3">Restoring merges: nothing here is deleted, and a backed-up item replaces the one on this device only when it’s newer. A .zip backup includes book files and voice recordings; a .json restore keeps the file small and leaves large book files and voice audio out.</p></section>
 
       <section><div class="section-head"><span class="kicker">Storage on this device</span></div>
-        <dl class="kv"><div><dt>Books</dt><dd>${counts.books}</dd></div><div><dt>Used</dt><dd>${info.usage != null ? bytes(info.usage) + (info.quota ? ' of ' + bytes(info.quota) : '') : 'unknown'}</dd></div>
+        <dl class="kv"><div><dt>Books</dt><dd>${counts.books}</dd></div><div><dt>Voice reflections</dt><dd>${counts.voices}</dd></div><div><dt>Used</dt><dd>${info.usage != null ? bytes(info.usage) + (info.quota ? ' of ' + bytes(info.quota) : '') : 'unknown'}</dd></div>
           <div><dt>Protected from clean-up</dt><dd>${info.persisted === null ? 'unknown' : info.persisted ? 'Yes' : 'Not guaranteed'}</dd></div>
           ${store.unsavedCount() ? html`<div><dt>Waiting to save</dt><dd>${store.unsavedCount()} item(s) — will retry</dd></div>` : ''}</dl>
         ${info.persisted === false ? html`<button type="button" class="btn btn--secondary btn--sm mt-3" data-persist>Ask the browser to protect my data</button><p class="small muted mt-2">Chrome may decide. Installing BookNest to your home screen makes this more likely.</p>` : ''}</section>
@@ -86,7 +107,7 @@ export async function mount(root, _p, ctx) {
     bindMinutes(page, (m) => setSettings({ dailyMinutes: m }), 'goal');
   }
   render(); refreshInfo();
-  ctx.onData(render, ['books', 'notes', 'highlights', 'sessions']);
+  ctx.onData(render, ['books', 'notes', 'highlights', 'sessions', 'studySessions', 'voiceNotes']);
 
   delegate(page, 'click', '[data-v]', (_e, b) => {
     const g = b.closest('[data-g]').dataset.g;
@@ -98,27 +119,41 @@ export async function mount(root, _p, ctx) {
     const t = e.target;
     if (t.dataset.sw) setSettings({ [t.dataset.sw]: t.checked });
     else if (t.id === 'pr-name') setSettings({ name: t.value.trim() });
-    else if (t.id === 'pr-rtime' && t.value) setSettings({ reminderTime: t.value });
   });
   page.addEventListener('input', (e) => { if (e.target.id === 'pr-name') setSettings({ name: e.target.value.trim() }); });
 
-  delegate(page, 'click', '[data-notif]', async () => { try { await Notification.requestPermission(); } catch { /* ignore */ } render(); });
+  delegate(page, 'click', '[data-reminders]', () => openRemindersSheet({ onChange: render }));
+  delegate(page, 'click', '[data-reminders-resume]', async () => {
+    await reminders.pauseReminders(null);
+    await reminders.snoozeReminders(null);
+    render();
+    toast('Reminders resumed.');
+  });
   delegate(page, 'click', '[data-ics]', () => {
-    const t = (getSettings().reminderTime || '20:00').split(':'); const hh = t[0].padStart(2, '0'), mm = (t[1] || '00').padStart(2, '0');
-    const d = dayKey().replace(/-/g, '');
-    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BookNest//Reminder//EN', 'BEGIN:VEVENT', `UID:booknest-daily-${d}@local`, `DTSTAMP:${d}T000000Z`, `DTSTART:${d}T${hh}${mm}00`, 'DURATION:PT15M', 'RRULE:FREQ=DAILY', 'SUMMARY:Read for a few minutes (BookNest)', 'DESCRIPTION:Open BookNest and start a session.', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Time to read', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-    downloadBlob(new Blob([ics], { type: 'text/calendar' }), 'booknest-daily-reminder.ics');
+    reminders.downloadCalendarReminder();
     toast('Open the downloaded file to add it to your calendar.');
   });
 
   const guard = async (kind, fn) => { busy = kind; render(); try { await fn(); } catch (e) { console.error(e); toast(e.message || 'That didn’t work.', { error: true }); } busy = ''; render(); refreshInfo(); };
   delegate(page, 'click', '[data-export-json]', () => guard('json', async () => { const r = await backup.exportJSON(); toast(`Saved a ${bytes(r.bytes)} backup file.`); }));
-  delegate(page, 'click', '[data-export-zip]', () => guard('zip', async () => { const r = await backup.exportZip(); toast(`Saved a ${bytes(r.bytes)} backup with ${r.files} book file${r.files === 1 ? '' : 's'}.`); }));
+  delegate(page, 'click', '[data-export-zip]', () => guard('zip', async () => {
+    const r = await backup.exportZip();
+    const bits = [`${r.files} book file${r.files === 1 ? '' : 's'}`];
+    if (r.audio) bits.push(`${r.audio} voice clip${r.audio === 1 ? '' : 's'}`);
+    toast(`Saved a ${bytes(r.bytes)} backup with ${bits.join(' and ')}.`);
+  }));
   delegate(page, 'click', '[data-restore]', async () => {
     const f = await pickFile({ accept: '.json,.zip,application/json,application/zip' }); if (!f) return;
     await guard('restore', async () => {
       const s = await backup.restore(f);
-      const sheet = openSheet({ title: 'Restore complete', body: html`<p>${s.added} added, ${s.updated} updated, ${s.kept} already up to date${s.files ? `, ${s.files} book file${s.files === 1 ? '' : 's'} restored` : ''}${s.relinked ? `, ${s.relinked} book${s.relinked === 1 ? '' : 's'} reconnected to ${s.relinked === 1 ? 'its' : 'their'} file` : ''}.</p>${s.missingFiles ? html`<p class="notice mt-3">${raw(icon('info', 18))}<span>${s.missingFiles} book${s.missingFiles === 1 ? '' : 's'} came back without the file. Open ${s.missingFiles === 1 ? 'it' : 'them'} and tap “Attach the file”.</span></p>` : ''}`, footer: html`<button type="button" class="btn btn--primary" data-ok>Done</button>`, onClose: () => location.reload() });
+      const sheet = openSheet({
+        title: 'Restore complete',
+        body: html`<p>${s.added} added, ${s.updated} updated, ${s.kept} already up to date${s.files ? `, ${s.files} book file${s.files === 1 ? '' : 's'} restored` : ''}${s.audio ? `, ${s.audio} voice recording${s.audio === 1 ? '' : 's'} restored` : ''}${s.relinked ? `, ${s.relinked} book${s.relinked === 1 ? '' : 's'} reconnected to ${s.relinked === 1 ? 'its' : 'their'} file` : ''}${s.relinkedAudio ? `, ${s.relinkedAudio} voice clip${s.relinkedAudio === 1 ? '' : 's'} reconnected` : ''}.</p>
+          ${s.missingFiles ? html`<p class="notice mt-3">${raw(icon('info', 18))}<span>${s.missingFiles} book${s.missingFiles === 1 ? '' : 's'} came back without the file. Open ${s.missingFiles === 1 ? 'it' : 'them'} and tap “Attach the file”.</span></p>` : ''}
+          ${s.missingAudio ? html`<p class="notice mt-3">${raw(icon('info', 18))}<span>${s.missingAudio} voice reflection${s.missingAudio === 1 ? '' : 's'} came back without audio (from a .json backup). Restore a .zip backup to bring back recordings.</span></p>` : ''}`,
+        footer: html`<button type="button" class="btn btn--primary" data-ok>Done</button>`,
+        onClose: () => location.reload(),
+      });
       sheet.foot.addEventListener('click', () => sheet.close());
     });
   });
@@ -126,7 +161,7 @@ export async function mount(root, _p, ctx) {
   delegate(page, 'click', '[data-prefetch]', () => guard('engines', async () => { await prefetchAll(); toast('Readers saved for offline use.'); }));
   delegate(page, 'click', '[data-rm-engines]', async () => { await removeEngineCache(); toast('Removed. They’ll download again when needed.'); refreshInfo(); });
   delegate(page, 'click', '[data-clear-history]', async () => {
-    if (await confirmDialog({ title: 'Clear reading history?', message: 'Sessions, streaks and statistics are deleted. Books, notes and positions stay.', confirmLabel: 'Clear history', danger: true })) { await store.clearHistory(); toast('History cleared.'); }
+    if (await confirmDialog({ title: 'Clear reading history?', message: 'Timer sessions, PDF study logs, streaks and reading statistics are deleted. Books, notes, written recalls and voice reflections stay.', confirmLabel: 'Clear history', danger: true })) { await store.clearHistory(); toast('History cleared.'); }
   });
   delegate(page, 'click', '[data-erase]', () => {
     const sheet = openSheet({ title: 'Erase everything?', body: html`<p>This deletes every book, file, note, highlight, bookmark, session and setting on this device. <strong>It can’t be undone.</strong> Make a backup first if you might want anything back.</p>

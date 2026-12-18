@@ -21,6 +21,13 @@ let t = null;
 let tickId = null, beatId = null;
 let audio = null;
 
+function pushSpan(spans, start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+  const prev = spans[spans.length - 1];
+  if (prev && start <= prev[1]) prev[1] = Math.max(prev[1], end);
+  else spans.push([start, end]);
+}
+
 function save() { try { if (t) localStorage.setItem(KEY, JSON.stringify(t)); else localStorage.removeItem(KEY); } catch { /* ignore */ } }
 const elapsedMs = (now = Date.now()) => (t ? t.accMs + (t.runningSince ? now - t.runningSince : 0) : 0);
 
@@ -53,7 +60,7 @@ export function start({ minutes, bookId = null }) {
   const book = bookId ? store.bookById(bookId) : null;
   t = {
     id: uid(), bookId, planned: Math.round(minutes * 60), accMs: 0, runningSince: now, lastBeat: now, startedAt: now,
-    progressStart: book ? book.progress || 0 : null, pauseReason: null,
+    spans: [], progressStart: book ? book.progress || 0 : null, pauseReason: null,
   };
   save(); startTicking(); primeAudio(); emitChange();
   return snapshot();
@@ -62,7 +69,9 @@ export function start({ minutes, bookId = null }) {
 export function pause(reason = 'user') {
   if (!t || !t.runningSince) return;
   const now = Date.now();
-  t.accMs += now - t.runningSince; t.runningSince = null; t.lastBeat = now; t.pauseReason = reason;
+  if (!Array.isArray(t.spans)) t.spans = [];
+  pushSpan(t.spans, t.runningSince, now);
+  t.accMs += Math.max(0, now - t.runningSince); t.runningSince = null; t.lastBeat = now; t.pauseReason = reason;
   save(); stopTicking(); emitChange();
 }
 export function resume() {
@@ -92,18 +101,29 @@ async function endSession(completed) {
   const cur = t;
   const now = Date.now();
   const rawMs = elapsedMs(now);
-  const seconds = Math.round(Math.min(rawMs, completed ? cur.planned * 1000 : rawMs) / 1000);
+  const targetMs = completed ? Math.min(rawMs, cur.planned * 1000) : rawMs;
+  const seconds = Math.round(targetMs / 1000);
+  const spans = Array.isArray(cur.spans) ? cur.spans.map((x) => [x[0], x[1]]) : [];
+  if (cur.runningSince) {
+    const remainingCapMs = Math.max(0, targetMs - cur.accMs);
+    const runMs = Math.min(Math.max(0, now - cur.runningSince), remainingCapMs);
+    pushSpan(spans, cur.runningSince, cur.runningSince + runMs);
+  }
   // Stop first so a second tick can't end the same session twice.
   t = null; stopTicking();
   const book = cur.bookId ? store.bookById(cur.bookId) : null;
   const session = await store.addSession({
     id: cur.id, bookId: cur.bookId, date: dayKey(now), startedAt: cur.startedAt, endedAt: now,
     seconds, plannedSeconds: cur.planned, completed: completed || seconds >= cur.planned - 1,
-    progressStart: cur.progressStart, progressEnd: book ? book.progress || 0 : null,
+    spans, progressStart: cur.progressStart, progressEnd: book ? book.progress || 0 : null,
   });
   save(); // clears persisted timer only after the session is safely stored (or queued)
   emitChange();
   if (completed) alertFinished();
+  import('./reminders.js').then((m) => {
+    m.checkMilestones({ announce: true });
+    if (getSettings().reminders?.enabled && navigator.onLine) m.syncPushSubscription();
+  }).catch(() => {});
   timerBus.emit('ended', { session, completed });
   return { session };
 }
@@ -115,9 +135,12 @@ export function recover() {
   if (!raw || !raw.id) { try { localStorage.removeItem(KEY); } catch { /* ignore */ } return null; }
   if (store.S.sessions.has(raw.id)) { try { localStorage.removeItem(KEY); } catch { /* ignore */ } return null; } // already saved
   t = raw;
+  if (!Array.isArray(t.spans)) t.spans = [];
   if (t.runningSince) {
     const upTo = Math.min(t.lastBeat || t.runningSince, Date.now());
-    t.accMs += Math.max(0, upTo - t.runningSince);
+    const spanEnd = Math.max(t.runningSince, upTo);
+    pushSpan(t.spans, t.runningSince, spanEnd);
+    t.accMs += Math.max(0, spanEnd - t.runningSince);
     t.runningSince = null; t.pauseReason = 'recovered';
   } else if (!t.pauseReason) t.pauseReason = 'user';
   save(); emitChange();
@@ -125,14 +148,18 @@ export function recover() {
 }
 
 /* ---------- leaving the app ---------- */
-document.addEventListener('visibilitychange', () => {
-  if (!t) return;
-  if (document.visibilityState === 'hidden') {
-    if (t.runningSince && getSettings().pauseAway) pause('away');
-    else if (t.runningSince) { t.lastBeat = Date.now(); save(); }
-  } else emitChange();
-});
-window.addEventListener('pagehide', () => { if (t && t.runningSince) { t.lastBeat = Date.now(); save(); } });
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!t) return;
+    if (document.visibilityState === 'hidden') {
+      if (t.runningSince && getSettings().pauseAway) pause('away');
+      else if (t.runningSince) { t.lastBeat = Date.now(); save(); }
+    } else emitChange();
+  });
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { if (t && t.runningSince) { t.lastBeat = Date.now(); save(); } });
+}
 
 /* ---------- finish alert: vibration + soft chime (+ notification if allowed and page hidden) ---------- */
 function primeAudio() {
@@ -160,6 +187,11 @@ function alertFinished() {
     }
   } catch { /* ignore */ }
   try {
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('Reading session complete', { body: 'Nicely done. Open BookNest to note what you remember.', icon: 'icons/icon-192.png' });
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      import('./reminders.js').then((m) => m.showLocalNotification('Reading session complete', {
+        body: 'Nicely done. Open BookNest to note what you remember.',
+        tag: 'booknest-timer-done',
+      })).catch(() => {});
+    }
   } catch { /* ignore */ }
 }

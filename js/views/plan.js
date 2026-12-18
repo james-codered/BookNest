@@ -9,6 +9,8 @@ import * as timer from '../timer.js';
 import * as stats from '../stats.js';
 import { openSheet, confirmDialog, toast, undoToast, bar, emptyState } from '../ui.js';
 import { minutesPicker, bindMinutes, bookOptions } from '../widgets.js';
+import * as reminders from '../reminders.js';
+import { openRemindersSheet } from './reminders.js';
 
 /* ---------------- timer panel ---------------- */
 export function renderTimerPanel(host, { bookId = null } = {}) {
@@ -24,10 +26,10 @@ export function renderTimerPanel(host, { bookId = null } = {}) {
         ${minutesPicker(minutes)}
         <label class="field mt-4"><span class="field__label">Book</span>
           <select class="select" id="tp-book">${bookOptions(books, chosenBook, { none: 'No particular book' })}</select></label>
-        <button type="button" class="btn btn--primary btn--lg btn--block mt-4" data-tp-start>${raw(icon('play', 20))}Start ${minutes} minutes</button>
+        <button type="button" class="btn btn--primary btn--lg btn--block mt-4" data-tp-start>${raw(icon('play', 20))}<span data-tp-start-txt>Start ${plural(minutes, 'minute')}</span></button>
         <p class="small muted mt-3">Time spent paused or away from the app is never counted.</p>
       </div>`);
-      bindMinutes(host, (m) => { minutes = m; setSettings({ lastTimerMinutes: m }); const b = $('[data-tp-start]', host); if (b) b.lastChild.textContent = `Start ${m} minutes`; });
+      bindMinutes(host, (m) => { minutes = m; setSettings({ lastTimerMinutes: m }); const lbl = $('[data-tp-start-txt]', host); if (lbl) lbl.textContent = `Start ${plural(m, 'minute')}`; });
       return;
     }
     const running = s.status === 'running';
@@ -141,25 +143,44 @@ export async function mount(root, _p, ctx) {
   function render() {
     const s = getSettings();
     const sessions = store.list('sessions');
-    const byDay = stats.secondsByDay(sessions);
+    const studySessions = store.list('studySessions');
+    const act = stats.readingActivity(sessions, studySessions);
+    const byDay = act.byDay;
     const todaySec = byDay.get(dayKey()) || 0;
     const plans = store.list('plans').filter((p) => p.status === 'active' && store.bookById(p.bookId) && !store.bookById(p.bookId).removedAt);
     const goal = s.dailyMinutes;
+    const remSummary = reminders.reminderStatusSummary(s.reminders);
+    const remPausedOrSnoozed = reminders.isPaused(s.reminders) || reminders.isSnoozed(s.reminders);
 
     setHTML(body, html`
       <section aria-label="Daily goal"><div class="section-head"><span class="kicker">Daily goal</span><button type="button" class="textbtn" data-goal style="order:3">Change</button></div>
         <p class="serif" style="font-size:var(--t-lead)"><span class="num">${Math.round(todaySec / 60)}</span> of ${goal} minutes today</p>
         <div class="bar bar--thick mt-2" style="--p:${Math.min(1, todaySec / (goal * 60)).toFixed(3)}"><i></i></div></section>
 
+      <section aria-label="Study reminders"><div class="section-head"><span class="kicker">Study reminders</span><button type="button" class="textbtn" data-reminders style="order:3">${s.reminders.enabled ? 'Manage' : 'Set up'}</button></div>
+        <div class="card row row--between" style="gap:12px;align-items:center">
+          <div class="row" style="gap:10px;align-items:flex-start">
+            ${raw(icon('bell', 18))}
+            <div>
+              <strong>${remSummary.label}</strong>
+              <p class="small muted mt-1">${remSummary.detail}</p>
+            </div>
+          </div>
+          ${s.reminders.enabled && remPausedOrSnoozed
+            ? html`<button type="button" class="btn btn--secondary btn--sm" data-reminders-resume>Resume</button>`
+            : ''}
+        </div>
+      </section>
+
       <section aria-label="Reading plans"><div class="section-head"><span class="kicker">Reading plans</span><button type="button" class="textbtn" data-newplan style="order:3">${raw(icon('plus', 14))} New</button></div>
-        ${plans.length ? html`<ul class="plans">${plans.map((p) => planCard(p, sessions))}</ul>`
+        ${plans.length ? html`<ul class="plans">${plans.map((p) => planCard(p, sessions, act.entries))}</ul>`
           : emptyState({ art: 'cards', title: 'No plans yet', text: 'Choose a book, a daily time and (if you like) a finish date.', cta: 'Create a plan', ctaAttr: 'data-newplan' })}
       </section>`);
   }
-  function planCard(p, sessions) {
+  function planCard(p, sessions, activityEntries) {
     const b = store.bookById(p.bookId);
-    const t = stats.planTarget(b, p, sessions);
-    const days = stats.planDays(sessions, b.id, p.dailyMinutes);
+    const t = stats.planTarget(b, p, sessions, dayKey(), activityEntries);
+    const days = stats.planDays(activityEntries, b.id, p.dailyMinutes);
     const est = !p.finishBy ? stats.estimateFinish(b, p.dailyMinutes, sessions) : null;
     const pace = stats.paceFor(sessions, b.id);
     return html`<li class="plan">
@@ -178,8 +199,15 @@ export async function mount(root, _p, ctx) {
     </li>`;
   }
   render();
-  ctx.onData(render, ['plans', 'sessions', 'books']);
+  ctx.onData(render, ['plans', 'sessions', 'studySessions', 'books']);
 
+  delegate(body, 'click', '[data-reminders]', () => openRemindersSheet({ onChange: render }));
+  delegate(body, 'click', '[data-reminders-resume]', async () => {
+    await reminders.pauseReminders(null);
+    await reminders.snoozeReminders(null);
+    render();
+    toast('Reminders resumed.');
+  });
   delegate(body, 'click', '[data-newplan]', () => openPlanForm({}));
   delegate(body, 'click', '[data-editplan]', (_e, el) => openPlanForm({ plan: store.S.plans.get(el.dataset.editplan) }));
   delegate(body, 'click', '[data-goal]', () => {

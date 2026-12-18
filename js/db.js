@@ -5,21 +5,23 @@
    - Upgrades only ever ADD stores. They never delete or rewrite user data. */
 
 const DB_NAME = 'booknest';
-const DB_VERSION = 2; // v2 adds `studySessions` (reading-session tracking). Existing stores and data are untouched.
+const DB_VERSION = 3; // v3 adds `voiceNotes` and `audio` stores (additive only; existing data untouched).
 
 export const STORES = {
-  books: 'id',        // metadata + reading position
-  files: 'id',        // { id, bookId, name, type, size, blob }
-  covers: 'bookId',   // { bookId, blob }
-  sessions: 'id',     // completed timer sessions (streak + plan)
-  studySessions: 'id', // reading-session tracking (which pages were read). Separate from `sessions` on purpose.
-  notes: 'id',        // journal entries, reader notes, quoted passages
-  highlights: 'id',   // EPUB highlights
+  books: 'id',         // metadata + reading position
+  files: 'id',         // { id, bookId, name, type, size, blob }
+  covers: 'bookId',    // { bookId, blob }
+  sessions: 'id',      // completed timer sessions (streak + plan)
+  studySessions: 'id', // reading-session tracking (which pages were read)
+  notes: 'id',         // journal entries, reader notes, quoted passages
+  highlights: 'id',    // EPUB highlights
   bookmarks: 'id',
   recalls: 'id',
-  cards: 'id',        // revision questions
+  cards: 'id',         // revision questions
   plans: 'id',
-  kv: 'key',          // small misc values: creator story, intentions, EPUB locations cache
+  voiceNotes: 'id',    // voice reflection metadata (audio blob lives separately in `audio`)
+  audio: 'id',         // { id, voiceId, bookId, mimeType, size, blob }
+  kv: 'key',           // small misc values: creator story, intentions, EPUB locations cache
 };
 
 export class StorageError extends Error {

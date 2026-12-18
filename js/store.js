@@ -20,7 +20,7 @@ export const bus = createBus(); // 'data' {store,id}  ·  'storage-error' Error 
 export const S = {
   books: new Map(), notes: new Map(), highlights: new Map(), bookmarks: new Map(),
   sessions: new Map(), recalls: new Map(), cards: new Map(), plans: new Map(),
-  studySessions: new Map(), // reading-session tracking; never mixed with `sessions` (streaks/plan)
+  studySessions: new Map(), voiceNotes: new Map(),
 };
 export const KINDS = Object.keys(S);
 
@@ -225,21 +225,34 @@ export async function removeBookKeepNotes(id) {
   bus.emit('data', { store: 'plans' });
 }
 
-/** Delete a book and everything attached to it. Reading-time history is kept (detached from the book). */
+/** Delete a book and its attached notes/highlights/recalls/voice notes. Reading-time history is kept (detached). */
 export async function deleteBookEverywhere(id) {
   const b = S.books.get(id);
   if (!b) return;
   const pick = (store) => list(store).filter((x) => x.bookId === id).map((x) => x.id);
-  const ids = { notes: pick('notes'), highlights: pick('highlights'), bookmarks: pick('bookmarks'), recalls: pick('recalls'), cards: pick('cards'), plans: pick('plans'), studySessions: pick('studySessions') };
-  const sess = list('sessions').filter((s) => s.bookId === id).map((s) => ({ ...s, bookId: null, updatedAt: Date.now() }));
-  await db.batch(['books', 'files', 'covers', 'notes', 'highlights', 'bookmarks', 'recalls', 'cards', 'plans', 'sessions', 'studySessions', 'kv'], (os) => {
+  const ids = {
+    notes: pick('notes'), highlights: pick('highlights'), bookmarks: pick('bookmarks'),
+    recalls: pick('recalls'), cards: pick('cards'), plans: pick('plans'), voiceNotes: pick('voiceNotes'),
+  };
+  const now = Date.now();
+  const sess = list('sessions')
+    .filter((s) => s.bookId === id)
+    .map((s) => ({ ...s, bookId: null, recallId: null, voiceId: null, recallSkipped: true, updatedAt: now }));
+  const studySess = list('studySessions')
+    .filter((s) => s.bookId === id)
+    .map((s) => ({ ...s, bookId: null, recallId: null, voiceId: null, recallSkipped: true, updatedAt: now }));
+
+  await db.batch(['books', 'files', 'covers', 'notes', 'highlights', 'bookmarks', 'recalls', 'cards', 'plans', 'voiceNotes', 'audio', 'sessions', 'studySessions', 'kv'], (os) => {
     if (b.fileId) os('files').delete(b.fileId);
     os('covers').delete(id); os('books').delete(id); os('kv').delete('loc:' + id);
     for (const [st, arr] of Object.entries(ids)) arr.forEach((x) => os(st).delete(x));
+    ids.voiceNotes.forEach((vid) => os('audio').delete(vid));
     sess.forEach((s) => os('sessions').put(s));
+    studySess.forEach((s) => os('studySessions').put(s));
   });
   for (const [st, arr] of Object.entries(ids)) arr.forEach((x) => S[st].delete(x));
   sess.forEach((s) => S.sessions.set(s.id, s));
+  studySess.forEach((s) => S.studySessions.set(s.id, s));
   S.books.delete(id);
   localStorage.removeItem(LS_POS + id);
   bus.emit('data', { store: 'books', id });
@@ -294,12 +307,27 @@ export async function flushPositionsNow() {
 }
 
 /* ---------- sessions (+ crash-safe queue) ---------- */
+function sanitizeSpans(spans, maxEnd = Infinity) {
+  if (!Array.isArray(spans)) return undefined;
+  const out = [];
+  for (const item of spans) {
+    if (!Array.isArray(item) || item.length < 2) continue;
+    const a = Number(item[0]);
+    const b = Math.min(Number(item[1]), maxEnd);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) continue;
+    const prev = out[out.length - 1];
+    if (prev && a <= prev[1]) prev[1] = Math.max(prev[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
 function readPending() { try { return JSON.parse(localStorage.getItem(LS_PENDING) || '[]'); } catch { return []; } }
 function writePending(arr) { try { localStorage.setItem(LS_PENDING, JSON.stringify(arr)); } catch { /* ignore */ } }
 
 export async function addSession(s) {
   const now = Date.now();
-  const rec = { ...s, id: s.id || uid(), createdAt: now, updatedAt: now, recallId: s.recallId || null };
+  const spans = sanitizeSpans(s.spans, s.endedAt || Infinity);
+  const rec = { ...s, ...(spans ? { spans } : {}), id: s.id || uid(), createdAt: now, updatedAt: now, recallId: s.recallId || null };
   S.sessions.set(rec.id, rec);
   bus.emit('data', { store: 'sessions', id: rec.id });
   try { await db.put('sessions', rec); }
@@ -339,14 +367,89 @@ function clearStudyMirror(id) { try { const m = JSON.parse(localStorage.getItem(
     failed write is retried and recovered at the next boot. Resolves to the saved record, or null if the write failed. */
 export async function saveStudySession(rec, { final = false } = {}) {
   const now = Date.now();
-  const o = { ...rec, createdAt: rec.createdAt || now, updatedAt: now };
+  const spans = sanitizeSpans(rec.spans, rec.endedAt || rec.lastActiveAt || Infinity);
+  const o = { ...rec, ...(spans ? { spans } : {}), createdAt: rec.createdAt || now, updatedAt: now };
   if (final) mirrorStudy(o);
   const ok = await persist('studySessions', o);
   if (ok && final) clearStudyMirror(o.id);
   return ok ? o : null;
 }
+export async function updateStudySession(id, patch) {
+  const s = S.studySessions.get(id);
+  if (!s) return null;
+  const spans = patch && 'spans' in patch ? sanitizeSpans(patch.spans, (patch.endedAt ?? s.endedAt) || (patch.lastActiveAt ?? s.lastActiveAt) || Infinity) : s.spans;
+  const ns = { ...s, ...patch, ...(spans ? { spans } : {}), updatedAt: Date.now() };
+  return (await persist('studySessions', ns)) ? ns : null;
+}
 export async function removeStudySession(id) { const ok = await removeRec('studySessions', id); clearStudyMirror(id); return ok; }
 export const studySessionsFor = (bookId) => list('studySessions').filter((s) => s.bookId === bookId).sort((a, b) => b.startedAt - a.startedAt);
+
+/* ---------- voice reflections (metadata in `voiceNotes`, binary Blob in `audio`) ---------- */
+export async function saveVoiceReflection({ id = uid(), bookId = null, sessionId = null, studySessionId = null, recallId = null, title = '', durationSec = 0, mimeType = 'audio/webm', blob, createdAt = null }) {
+  if (!blob) throw new Error('No audio data to save.');
+  const now = Date.now();
+  const rec = {
+    id, bookId: bookId || null, sessionId: sessionId || null, studySessionId: studySessionId || null,
+    recallId: recallId || null, title: String(title || '').trim(),
+    durationSec: Math.max(0, Math.round(durationSec || 0)),
+    mimeType: mimeType || blob.type || 'audio/webm',
+    size: blob.size || 0,
+    audioMissing: false,
+    createdAt: createdAt || now,
+    updatedAt: now,
+  };
+  const audioRec = { id, voiceId: id, bookId: rec.bookId, mimeType: rec.mimeType, size: rec.size, blob };
+  await db.batch(['voiceNotes', 'audio'], (os) => {
+    os('audio').put(audioRec);
+    os('voiceNotes').put(rec);
+  });
+  S.voiceNotes.set(id, rec);
+  bus.emit('data', { store: 'voiceNotes', id });
+  return rec;
+}
+export async function updateVoiceNote(id, patch) {
+  const v = S.voiceNotes.get(id);
+  if (!v) return null;
+  const nv = { ...v, ...patch, updatedAt: Date.now() };
+  return (await persist('voiceNotes', nv)) ? nv : null;
+}
+export async function getAudioBlob(id) {
+  if (!id) return null;
+  const r = await db.get('audio', id);
+  return r?.blob || null;
+}
+export async function deleteVoiceReflection(id) {
+  const old = S.voiceNotes.get(id);
+  if (!old) return false;
+  const linkedRecall = old.recallId ? S.recalls.get(old.recallId) : null;
+  const now = Date.now();
+  await db.batch(['voiceNotes', 'audio', 'recalls'], (os) => {
+    os('voiceNotes').delete(id);
+    os('audio').delete(id);
+    if (linkedRecall && linkedRecall.voiceId === id) {
+      os('recalls').put({ ...linkedRecall, voiceId: null, updatedAt: now });
+    }
+  });
+  S.voiceNotes.delete(id);
+  if (linkedRecall && linkedRecall.voiceId === id) {
+    S.recalls.set(linkedRecall.id, { ...linkedRecall, voiceId: null, updatedAt: now });
+    bus.emit('data', { store: 'recalls', id: linkedRecall.id });
+  }
+  bus.emit('data', { store: 'voiceNotes', id });
+  return true;
+}
+export async function restoreVoiceReflection(meta, blob) {
+  if (!meta?.id || !blob) return null;
+  const rec = { ...meta, audioMissing: false, updatedAt: Date.now() };
+  const audioRec = { id: rec.id, voiceId: rec.id, bookId: rec.bookId || null, mimeType: rec.mimeType || blob.type || 'audio/webm', size: blob.size || rec.size || 0, blob };
+  await db.batch(['voiceNotes', 'audio'], (os) => {
+    os('audio').put(audioRec);
+    os('voiceNotes').put(rec);
+  });
+  S.voiceNotes.set(rec.id, rec);
+  bus.emit('data', { store: 'voiceNotes', id: rec.id });
+  return rec;
+}
 
 const isTrivialStudy = (s) => (s.activeSeconds || 0) < STUDY.TRIVIAL_SECONDS && StudyTracker.countedPages(s).length <= 1;
 export async function recoverStudySessions() {
@@ -359,8 +462,14 @@ export async function recoverStudySessions() {
   const fix = [];
   for (const s of S.studySessions.values()) {
     if (s.id === liveStudyId) continue;
-    if (s.status === 'active') fix.push({ ...s, status: 'unfinished', endReason: 'recovered', endedAt: Math.max(s.lastActiveAt || 0, s.startedAt || 0) });
-    else if (mirror && s.id === mirror.id) fix.push(s); // a finished record that only reached the mirror
+    if (s.status === 'active') {
+      const endedAt = Math.max(s.lastActiveAt || 0, s.startedAt || 0);
+      const spans = sanitizeSpans(s.spans, endedAt);
+      fix.push({ ...s, status: 'unfinished', endReason: 'recovered', endedAt, ...(spans ? { spans } : {}) });
+    } else if (mirror && s.id === mirror.id) {
+      const spans = sanitizeSpans(s.spans, s.endedAt || s.lastActiveAt || Infinity);
+      fix.push(spans ? { ...s, spans } : s); // a finished record that only reached the mirror
+    }
   }
   for (const s of fix) {
     if (s.status === 'unfinished' && isTrivialStudy(s)) { await removeRec('studySessions', s.id); continue; }
@@ -399,10 +508,31 @@ export async function setIntention(day, text) {
 
 /* ---------- wipe ---------- */
 export async function clearHistory() {
-  await db.clearStores(['sessions']);
+  const now = Date.now();
+  const detRecalls = list('recalls')
+    .filter((r) => r.sessionId || r.studySessionId)
+    .map((r) => ({ ...r, sessionId: null, studySessionId: null, updatedAt: now }));
+  const detVoices = list('voiceNotes')
+    .filter((v) => v.sessionId || v.studySessionId)
+    .map((v) => ({ ...v, sessionId: null, studySessionId: null, updatedAt: now }));
+
+  await db.batch(['sessions', 'studySessions', 'recalls', 'voiceNotes'], (os) => {
+    os('sessions').clear();
+    os('studySessions').clear();
+    detRecalls.forEach((r) => os('recalls').put(r));
+    detVoices.forEach((v) => os('voiceNotes').put(v));
+  });
   S.sessions.clear();
+  S.studySessions.clear();
+  detRecalls.forEach((r) => S.recalls.set(r.id, r));
+  detVoices.forEach((v) => S.voiceNotes.set(v.id, v));
   writePending([]);
+  liveStudyId = null;
+  try { localStorage.removeItem(LS_STUDY); } catch { /* ignore */ }
   bus.emit('data', { store: 'sessions' });
+  bus.emit('data', { store: 'studySessions' });
+  if (detRecalls.length) bus.emit('data', { store: 'recalls' });
+  if (detVoices.length) bus.emit('data', { store: 'voiceNotes' });
 }
 export async function eraseEverything() {
   await db.clearStores(Object.keys(db.STORES));

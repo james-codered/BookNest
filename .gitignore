@@ -8,3 +8,4 @@ build/
 *.zip
 *.bak
 .DS_Store
+.data/

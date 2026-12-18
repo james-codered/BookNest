@@ -5,6 +5,8 @@ import { icon } from './icons.js';
 import { applyTheme, getSettings } from './settings.js';
 import * as store from './store.js';
 import * as timer from './timer.js';
+import * as chimes from './chimes.js';
+import * as voice from './voice.js';
 import { requestPersistence } from './db.js';
 import { toast, closeAllSheets } from './ui.js';
 
@@ -66,6 +68,7 @@ async function renderRoute() {
     current.ctx.run();
     current = null;
   }
+  voice.stopAllVoicePlayback();
   closeAllSheets();
   store.flushPositions();
 
@@ -142,7 +145,10 @@ window.addEventListener('bn:db-versionchange', () => toast('BookNest was updated
 function flushAll() { try { store.flushPositions(); store.retryFailed(); } catch { /* ignore */ } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
 window.addEventListener('pagehide', flushAll);
-window.addEventListener('online', () => store.retryFailed());
+window.addEventListener('online', () => {
+  store.retryFailed();
+  if (getSettings().reminders?.enabled) import('./reminders.js').then((m) => m.syncPushSubscription()).catch(() => {});
+});
 
 /* ---------- boot ---------- */
 async function boot() {
@@ -168,8 +174,30 @@ async function boot() {
   requestPersistence(); // ask the browser not to evict our data under storage pressure
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[sw]', e));
+    navigator.serviceWorker.register('sw.js').then(() => {
+      if (getSettings().reminders?.enabled && navigator.onLine) {
+        import('./reminders.js').then((m) => m.syncPushSubscription()).catch(() => {});
+      }
+    }).catch((e) => console.warn('[sw]', e));
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data?.type === 'bn:navigate' && e.data.hash) go(e.data.hash);
+      else if (e.data?.type === 'bn:snoozed' && e.data.until) {
+        import('./settings.js').then((m) => m.setSettings({ reminders: { snoozedUntil: e.data.until } })).catch(() => {});
+      }
+    });
   }
+
+  const unlockOnce = () => { chimes.unlockAudio(); };
+  document.addEventListener('pointerdown', unlockOnce, { passive: true, once: true });
+  document.addEventListener('keydown', unlockOnce, { passive: true, once: true });
+
+  import('./reminders.js').then((rem) => {
+    rem.startForegroundScheduler({
+      onDue: (hit) => {
+        import('./views/reminders.js').then((v) => v.openReminderAlert(hit)).catch(() => {});
+      },
+    });
+  }).catch(() => {});
 
   // Tell the user if a previous session was interrupted and restored.
   const snap = timer.snapshot();

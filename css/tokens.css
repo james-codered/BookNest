@@ -1,130 +1,140 @@
 /* ==========================================================================
-   BookNest — design tokens
-   Palette: forest, paper, ivory, sage, olive, one restrained clay-brown.
-   Dark mode is designed separately (deep green-black, warm off-white),
-   not an inversion of the light theme.
+   BookNest 2.0 — Design Tokens
+   Flagship identity: deep obsidian charcoal, warm ivory ink, restrained
+   champagne-gold accents, and balanced warm neutral greys.
+   Light mode is crafted separately as warm alabaster paper with charcoal ink
+   and antique bronze highlights — never a mechanical inversion.
    ========================================================================== */
 
 :root {
-  /* Type */
+  /* Type — optical-size serif voice paired with clean humanist sans chrome */
   --font-serif: "Newsreader", "Iowan Old Style", "Charter", "Noto Serif", Georgia, "Times New Roman", serif;
   --font-sans: "Instrument Sans", system-ui, -apple-system, "Roboto", "Segoe UI", "Helvetica Neue", sans-serif;
 
-  /* Type scale (deliberate, small): micro · small · body · lead · h3 · h2 · h1 · display */
-  --t-micro: 0.6875rem;   /* 11px — kicker labels */
-  --t-small: 0.8125rem;   /* 13px — supporting text */
+  /* Editorial type scale */
+  --t-micro: 0.6875rem;   /* 11px — section kickers & metadata */
+  --t-small: 0.8125rem;   /* 13px — supporting copy */
   --t-body: 0.9375rem;    /* 15px — UI text */
-  --t-lead: 1.0625rem;    /* 17px — serif body / list titles */
-  --t-h3: 1.1875rem;      /* 19px */
-  --t-h2: 1.4375rem;      /* 23px */
-  --t-h1: 1.8125rem;      /* 29px */
-  --t-display: 2.25rem;   /* 36px — greeting, creator name */
+  --t-lead: 1.0625rem;    /* 17px — serif body & list titles */
+  --t-h3: 1.25rem;        /* 20px */
+  --t-h2: 1.5rem;         /* 24px */
+  --t-h1: 1.9375rem;      /* 31px */
+  --t-display: 2.375rem;  /* 38px — editorial greetings & headers */
 
-  /* Space (4px grid) */
+  /* Spacing rhythm (4px grid) */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
-  --s7: 32px; --s8: 40px; --s9: 56px;
+  --s7: 32px; --s8: 44px; --s9: 60px;
   --gutter: 20px;
 
-  /* Shape */
-  --r-sm: 6px; --r-md: 10px; --r-lg: 16px;
+  /* Architectural shape scale */
+  --r-sm: 4px; --r-md: 8px; --r-lg: 12px;
 
-  /* Motion */
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 300ms;
+  /* Restrained, weighted motion */
+  --ease: cubic-bezier(0.22, 0.72, 0.24, 1);
+  --dur-1: 130ms; --dur-2: 220ms; --dur-3: 320ms;
 
   /* Layout */
   --tabbar-h: 60px;
-  --col: 600px;
+  --col: 620px;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
 
-  /* Highlight colours (reader) */
-  --hl-ochre: #E3B53F;
-  --hl-sage: #8FAE7E;
-  --hl-clay: #CB7F5E;
-  --hl-slate: #7F9BB5;
+  /* Highlight colours (reader annotations — intentionally muted & literary) */
+  --hl-ochre: #D8B261;
+  --hl-sage: #8CA691;
+  --hl-clay: #C27B62;
+  --hl-slate: #7E96AC;
 }
 
-/* ---------- Light ---------- */
+/* ---------- Dark (Flagship editorial charcoal & champagne gold) ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0D0D0F;
+  --bg-sunk: #08080A;
+  --surface: #151518;
+  --surface-2: #1E1E22;
+  --text: #F3EFE6;
+  --text-2: #A7A39B;
+  --text-3: #7A766E;
+  --line: #242328;
+  --line-strong: #3A3840;
+  --accent: #C9A96E;
+  --accent-hover: #DBC08B;
+  --accent-ink: #11100E;
+  --accent-soft: rgba(201, 169, 110, 0.11);
+  --gold: #C9A96E;
+  --sage: #7F7B73;
+  --olive: #B59966;
+  --brown: #D5B57B;
+  --brown-soft: rgba(201, 169, 110, 0.09);
+  --danger: #DF7D6F;
+  --danger-soft: rgba(223, 125, 111, 0.12);
+  --ok: #8FB397;
+  --ribbon: #C9A96E;
+  --scrim: rgba(0, 0, 0, 0.68);
+  --chrome-glass: rgba(13, 13, 15, 0.92);
+  --shadow-sheet: 0 -18px 48px -12px rgba(0, 0, 0, 0.85);
+  --shadow-cover: 0 2px 4px rgba(0, 0, 0, 0.55), 0 14px 28px -12px rgba(0, 0, 0, 0.78);
+  --meta-theme: #0D0D0F;
+}
+
+/* ---------- Light (Warm alabaster paper, deep charcoal ink, antique bronze) ---------- */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #F7F5EF;          /* paper */
-  --bg-sunk: #EFEBDF;     /* ivory */
-  --surface: #FEFDF9;     /* warm white */
-  --surface-2: #F3F0E6;
-  --text: #202A25;        /* ink */
-  --text-2: #56615A;      /* secondary */
-  --text-3: #7D867E;      /* hints, placeholders (non-essential) */
-  --line: #E1DCCD;
-  --line-strong: #C8C2AF;
-  --accent: #183C32;      /* forest */
-  --accent-hover: #102B24;
-  --accent-ink: #F7F5EF;
-  --accent-soft: #DDE4D6; /* sage wash */
-  --sage: #A6B49D;
-  --olive: #66744F;
-  --brown: #86553A;       /* the one warm accent */
-  --brown-soft: #EEE1D3;
-  --danger: #A23B2C;
-  --danger-soft: #F3DDD8;
-  --ok: #3F6B4E;
-  --ribbon: #86553A;
-  --scrim: rgba(18, 28, 23, 0.46);
-  --shadow-sheet: 0 -10px 40px -12px rgba(18, 28, 23, 0.28);
-  --shadow-cover: 0 1px 2px rgba(20, 30, 25, 0.2), 0 8px 16px -8px rgba(20, 30, 25, 0.35);
-  --meta-theme: #F7F5EF;
+  --bg: #F7F4EE;
+  --bg-sunk: #EEE9DF;
+  --surface: #FCFBF8;
+  --surface-2: #F2EDE3;
+  --text: #171614;
+  --text-2: #59554E;
+  --text-3: #807C73;
+  --line: #E2DDD2;
+  --line-strong: #CAC2B4;
+  --accent: #1A1916;
+  --accent-hover: #2E2B26;
+  --accent-ink: #F7F4EE;
+  --accent-soft: rgba(154, 123, 62, 0.10);
+  --gold: #9A7B3E;
+  --sage: #7E7970;
+  --olive: #8F7038;
+  --brown: #8F7038;
+  --brown-soft: rgba(143, 112, 56, 0.10);
+  --danger: #9E3527;
+  --danger-soft: rgba(158, 53, 39, 0.10);
+  --ok: #3B6448;
+  --ribbon: #9A7B3E;
+  --scrim: rgba(16, 15, 13, 0.48);
+  --chrome-glass: rgba(247, 244, 238, 0.92);
+  --shadow-sheet: 0 -16px 44px -14px rgba(16, 15, 13, 0.28);
+  --shadow-cover: 0 1px 3px rgba(18, 16, 14, 0.18), 0 12px 24px -12px rgba(18, 16, 14, 0.34);
+  --meta-theme: #F7F4EE;
 }
 
-/* ---------- Dark ---------- */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0F1613;
-  --bg-sunk: #0B110E;
-  --surface: #17211C;
-  --surface-2: #1E2A24;
-  --text: #E9E6DB;
-  --text-2: #A9B2AA;
-  --text-3: #7A857D;
-  --line: #25312B;
-  --line-strong: #364640;
-  --accent: #A6B49D;
-  --accent-hover: #BDC9B5;
-  --accent-ink: #0F2119;
-  --accent-soft: #1F3029;
-  --sage: #7F8F76;
-  --olive: #9AAA82;
-  --brown: #D3A383;
-  --brown-soft: #2B211A;
-  --danger: #E58F80;
-  --danger-soft: #331D19;
-  --ok: #8DB89B;
-  --ribbon: #D3A383;
-  --scrim: rgba(0, 0, 0, 0.6);
-  --shadow-sheet: 0 -10px 40px -12px rgba(0, 0, 0, 0.7);
-  --shadow-cover: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.7);
-  --meta-theme: #0F1613;
-}
-
-/* Follow the system when the user chose "System" (data-theme="system"). */
+/* Follow system appearance when the user selects "System" */
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
     color-scheme: dark;
-    --bg: #0F1613; --bg-sunk: #0B110E; --surface: #17211C; --surface-2: #1E2A24;
-    --text: #E9E6DB; --text-2: #A9B2AA; --text-3: #7A857D;
-    --line: #25312B; --line-strong: #364640;
-    --accent: #A6B49D; --accent-hover: #BDC9B5; --accent-ink: #0F2119; --accent-soft: #1F3029;
-    --sage: #7F8F76; --olive: #9AAA82; --brown: #D3A383; --brown-soft: #2B211A;
-    --danger: #E58F80; --danger-soft: #331D19; --ok: #8DB89B; --ribbon: #D3A383;
-    --scrim: rgba(0, 0, 0, 0.6);
-    --shadow-sheet: 0 -10px 40px -12px rgba(0, 0, 0, 0.7);
-    --shadow-cover: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.7);
-    --meta-theme: #0F1613;
+    --bg: #0D0D0F; --bg-sunk: #08080A; --surface: #151518; --surface-2: #1E1E22;
+    --text: #F3EFE6; --text-2: #A7A39B; --text-3: #7A766E;
+    --line: #242328; --line-strong: #3A3840;
+    --accent: #C9A96E; --accent-hover: #DBC08B; --accent-ink: #11100E;
+    --accent-soft: rgba(201, 169, 110, 0.11); --gold: #C9A96E;
+    --sage: #7F7B73; --olive: #B59966; --brown: #D5B57B; --brown-soft: rgba(201, 169, 110, 0.09);
+    --danger: #DF7D6F; --danger-soft: rgba(223, 125, 111, 0.12); --ok: #8FB397; --ribbon: #C9A96E;
+    --scrim: rgba(0, 0, 0, 0.68); --chrome-glass: rgba(13, 13, 15, 0.92);
+    --shadow-sheet: 0 -18px 48px -12px rgba(0, 0, 0, 0.85);
+    --shadow-cover: 0 2px 4px rgba(0, 0, 0, 0.55), 0 14px 28px -12px rgba(0, 0, 0, 0.78);
+    --meta-theme: #0D0D0F;
   }
 }
 
 @media (min-width: 640px) {
   :root { --gutter: 28px; }
+}
+
+@media (min-width: 768px) {
+  :root { --col: 720px; --gutter: 32px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

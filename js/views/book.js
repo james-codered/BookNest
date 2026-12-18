@@ -1,11 +1,14 @@
 /* Book detail — status, progress, and everything attached to one book. */
 
-import { html, raw, esc, $, delegate, setHTML, bytes, fmtDate, fmtKey, excerpt, pickFile, clamp, softBreak } from '../util.js';
+import { html, raw, esc, $, $$, delegate, setHTML, bytes, fmtDate, fmtKey, excerpt, pickFile, clamp, softBreak } from '../util.js';
 import { icon } from '../icons.js';
 import * as store from '../store.js';
 import * as timer from '../timer.js';
+import * as stats from '../stats.js';
 import { getSettings } from '../settings.js';
 import { coverHTML, hydrateCovers, bar, locationText, statusWord, openSheet, confirmDialog, toast, undoToast } from '../ui.js';
+import { voicePlayerHTML } from '../widgets.js';
+import { bindAudioPlayer } from '../voice.js';
 import { inspectFile, ImportError } from '../importer.js';
 import { EngineError } from '../engines.js';
 import { openBookForm } from './book-form.js';
@@ -19,17 +22,21 @@ export function mount(root, [id], ctx) {
   }
   root.innerHTML = '<div class="page book" id="bk"></div>';
   const page = $('#bk', root);
+  let playerCleanups = [];
+  const clearPlayers = () => { playerCleanups.splice(0).forEach((fn) => { try { fn(); } catch { /* ignore */ } }); };
+  ctx.cleanup(clearPlayers);
 
   function render() {
+    clearPlayers();
     const b = store.bookById(id);
     if (!b || b.removedAt) { location.hash = '#/library'; return; }
     const bookmarks = store.list('bookmarks').filter((x) => x.bookId === id).sort((a, c) => (a.progress || 0) - (c.progress || 0));
     const highlights = store.list('highlights').filter((x) => x.bookId === id).sort((a, c) => a.createdAt - c.createdAt);
     const notes = store.list('notes').filter((x) => x.bookId === id).sort((a, c) => c.updatedAt - a.updatedAt);
     const recalls = store.list('recalls').filter((x) => x.bookId === id).sort((a, c) => c.createdAt - a.createdAt);
+    const voiceNotes = store.list('voiceNotes').filter((x) => x.bookId === id).sort((a, c) => c.createdAt - a.createdAt);
     const plan = store.list('plans').find((p) => p.bookId === id && p.status === 'active');
-    const sessions = store.list('sessions').filter((s) => s.bookId === id);
-    const secs = sessions.reduce((a, s) => a + s.seconds, 0);
+    const secs = stats.readingActivity(store.list('sessions'), store.list('studySessions'), { bookId: id }).totalSeconds;
     const readable = !!b.fileId;
     const canTrack = !b.format; // manual book
 
@@ -61,7 +68,7 @@ export function mount(root, [id], ctx) {
           <button type="button" class="btn btn--secondary grow" data-note>${raw(icon('pencil', 18))}Write a note</button>
         </div>
         ${b.needsFile ? html`<p class="notice notice--info">${raw(icon('info', 18))}<span>The file isn’t stored on this device (for example after restoring a backup). Attach it again and BookNest picks up exactly where you were.</span></p>` : ''}
-      </section>
+      </div>
 
       <section aria-label="Reading plan">
         <div class="section-head"><span class="kicker">Plan</span></div>
@@ -89,20 +96,58 @@ export function mount(root, [id], ctx) {
       </section>
 
       <section aria-label="Recall">
-        <div class="section-head"><span class="kicker">What you remember</span><span class="small muted" style="order:3">${recalls.length || ''}</span></div>
-        ${recalls.length ? html`<ul class="list">${recalls.slice(0, 3).map((r) => html`<li><div class="item"><div class="grow"><span class="kicker">${fmtDate(r.createdAt)}${r.understood ? ' · understood' : ''}</span><p class="serif clamp-3" style="font-size:var(--t-lead)">${r.keyIdea || excerpt(r.remembered, 140)}</p></div></div></li>`)}</ul>`
-          : html`<p class="muted small">After a reading session, write what stayed with you. It’s the best way to keep it.</p>`}
-        <button type="button" class="btn btn--secondary btn--sm mt-3" data-recall>${raw(icon('lightbulb', 16))}Recall something now</button>
+        <div class="section-head"><span class="kicker">What you remember</span><span class="small muted" style="order:3">${recalls.length + voiceNotes.length || ''}</span></div>
+        ${(() => {
+          const pairedV = new Set();
+          const items = [];
+          for (const r of recalls) {
+            const v = r.voiceId ? store.S.voiceNotes.get(r.voiceId) : null;
+            if (v) pairedV.add(v.id);
+            items.push({ at: r.createdAt || 0, r, v });
+          }
+          for (const v of voiceNotes) {
+            if (pairedV.has(v.id) || (v.recallId && store.S.recalls.get(v.recallId))) continue;
+            items.push({ at: v.createdAt || 0, r: null, v });
+          }
+          items.sort((a, c) => c.at - a.at);
+          return items.length
+            ? html`<ul class="list">${items.slice(0, 5).map((it) => html`<li><div class="item"><div class="grow">
+                <div class="row row--between" style="gap:8px">
+                  <span class="kicker">${it.v ? raw(icon('mic', 12)) : ''} ${fmtDate(it.at)}${it.r?.understood ? ' · understood' : ''}${it.v ? ' · voice' : ''}</span>
+                  <div class="row" style="gap:10px">
+                    ${it.r ? html`<button type="button" class="textbtn" data-editrecall="${it.r.id}">Edit</button>`
+                      : html`<button type="button" class="textbtn" data-editvoice="${it.v.id}">Edit</button>`}
+                    ${it.v ? html`<button type="button" class="textbtn textbtn--danger" data-delvoice="${it.v.id}">Delete</button>` : ''}
+                  </div>
+                </div>
+                ${it.v?.title || it.r?.title ? html`<p class="small" style="font-weight:600;margin-top:4px">${it.v?.title || it.r?.title}</p>` : ''}
+                ${it.r?.text ? html`<p class="serif clamp-3" style="font-size:var(--t-lead)">${excerpt(it.r.text || it.r.keyIdea || it.r.remembered, 140)}</p>` : ''}
+                ${it.v ? voicePlayerHTML(it.v) : ''}
+              </div></div></li>`)}</ul>`
+            : html`<p class="muted small">After a reading session, write or speak what stayed with you. It’s the best way to keep it.</p>`;
+        })()}
+        <div class="row mt-3" style="gap:10px;flex-wrap:wrap">
+          <button type="button" class="btn btn--secondary btn--sm" data-recall>${raw(icon('lightbulb', 16))}Recall something now</button>
+        </div>
       </section>
 
       ${b.fileId ? html`<section aria-label="Stored file"><div class="section-head"><span class="kicker">File</span></div>
         <p class="small muted">${b.fileName} · ${bytes(b.fileSize)}. Stored privately in this browser.</p>
         <button type="button" class="textbtn textbtn--danger" data-remove-file>Remove stored file…</button></section>` : ''}
     `);
+    for (const wrap of $$('.voice-player[data-vp-id]', page)) {
+      const vid = wrap.dataset.vpId;
+      const v = store.S.voiceNotes.get(vid);
+      if (!v || v.audioMissing) continue;
+      playerCleanups.push(bindAudioPlayer(wrap, {
+        loadBlob: () => store.getAudioBlob(vid),
+        durationSec: v.durationSec || 0,
+      }));
+    }
     hydrateCovers(page);
   }
   render();
-  ctx.onData(render, ['books', 'notes', 'bookmarks', 'highlights', 'recalls', 'plans', 'sessions']);
+  ctx.onData(render, ['books', 'notes', 'bookmarks', 'highlights', 'recalls', 'voiceNotes', 'plans', 'sessions', 'studySessions']);
 
   const book = () => store.bookById(id);
   const jumpTo = (obj) => { try { sessionStorage.setItem('bn.jump', JSON.stringify({ bookId: id, ...obj })); } catch { /* ignore */ } location.hash = '#/read/' + id; };
@@ -112,6 +157,22 @@ export function mount(root, [id], ctx) {
   delegate(page, 'click', '[data-progress]', () => openProgressSheet(book()));
   delegate(page, 'click', '[data-plan]', async () => { const m = await import('./plan.js'); m.openPlanForm({ bookId: id }); });
   delegate(page, 'click', '[data-recall]', async () => { const m = await import('./recall.js'); m.openRecallForm({ bookId: id }); });
+  delegate(page, 'click', '[data-editrecall]', async (_e, el) => { const r = store.S.recalls.get(el.dataset.editrecall); if (r) (await import('./recall.js')).openRecallForm({ recall: r, bookId: id }); });
+  delegate(page, 'click', '[data-editvoice]', async (_e, el) => { const v = store.S.voiceNotes.get(el.dataset.editvoice); if (v) (await import('./recall.js')).openRecallForm({ voiceNote: v, bookId: id }); });
+  delegate(page, 'click', '[data-delvoice]', async (_e, el) => {
+    const vid = el.dataset.delvoice;
+    const v = store.S.voiceNotes.get(vid); if (!v) return;
+    const blob = await store.getAudioBlob(vid);
+    await store.deleteVoiceReflection(vid);
+    undoToast('Voice reflection deleted.', async () => {
+      if (blob) await store.restoreVoiceReflection(v, blob);
+      else await store.upsert('voiceNotes', v);
+      if (v.recallId && store.S.recalls.has(v.recallId)) {
+        const rec = store.S.recalls.get(v.recallId);
+        await store.upsert('recalls', { ...rec, voiceId: v.id });
+      }
+    });
+  });
   delegate(page, 'click', '[data-note]', async () => { const m = await import('./journal.js'); m.openEntryEditor({ bookId: id }); });
   delegate(page, 'click', '[data-open-journal]', () => { try { sessionStorage.setItem('bn.jfilter', id); } catch { /* ignore */ } });
   delegate(page, 'click', '[data-session]', () => {
@@ -173,8 +234,8 @@ function openDelete(b) {
     if (a === 'soft') { sheet.close(); await store.removeBookKeepNotes(b.id); toast('Removed from your library. Notes kept.'); location.hash = '#/library'; }
     else if (a === 'hard') {
       sheet.close();
-      const n = ['notes', 'highlights', 'bookmarks', 'recalls', 'cards'].reduce((s, k) => s + store.list(k).filter((x) => x.bookId === b.id).length, 0);
-      const ok = await confirmDialog({ title: 'Delete permanently?', message: `“${b.title}” and ${n} ${n === 1 ? 'note, highlight or bookmark' : 'notes, highlights and bookmarks'} attached to it will be deleted from this device. This can’t be undone. Consider backing up first.`, confirmLabel: 'Delete everything', danger: true });
+      const n = ['notes', 'highlights', 'bookmarks', 'recalls', 'cards', 'voiceNotes'].reduce((s, k) => s + store.list(k).filter((x) => x.bookId === b.id).length, 0);
+      const ok = await confirmDialog({ title: 'Delete permanently?', message: `“${b.title}” and ${n} ${n === 1 ? 'note, reflection, highlight or bookmark' : 'notes, reflections, highlights and bookmarks'} attached to it will be deleted from this device. Reading time history stays. This can’t be undone.`, confirmLabel: 'Delete everything', danger: true });
       if (ok) { await store.deleteBookEverywhere(b.id); toast('Book deleted.'); location.hash = '#/library'; }
     }
   });

@@ -7,11 +7,11 @@
 import { loadEpub } from './engines.js';
 import { clamp } from './util.js';
 
-export const HL_COLORS = { ochre: '#E3B53F', sage: '#8FAE7E', clay: '#CB7F5E', slate: '#7F9BB5' };
+export const HL_COLORS = { ochre: '#D8B261', sage: '#8CA691', clay: '#C27B62', slate: '#7E96AC' };
 const THEMES = {
-  paper: { bg: '#FBF9F3', fg: '#232B26', link: '#183C32' },
-  sepia: { bg: '#F1E7D0', fg: '#3E3326', link: '#7A4A2B' },
-  night: { bg: '#121816', fg: '#D6D3C7', link: '#A6B49D' },
+  paper: { bg: '#F8F5EE', fg: '#1D1B18', link: '#8B6C37' },
+  sepia: { bg: '#EFE5CF', fg: '#362C20', link: '#825E2E' },
+  night: { bg: '#0E0E10', fg: '#D8D3C8', link: '#C9A96E' },
 };
 const FONTS = {
   serif: '"Newsreader","Iowan Old Style","Charter","Noto Serif",Georgia,serif',

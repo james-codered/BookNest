@@ -1,7 +1,7 @@
 /* BookNest — backup & restore.
    Two formats, both restorable on any device:
-   - .json  — everything except the book files (small; notes, highlights, positions, history, settings, covers)
-   - .zip   — the same plus every book file
+   - .json  — everything except the book files and audio blobs (small; notes, reflections metadata, positions, history, settings, covers)
+   - .zip   — the same plus every book file and every voice reflection recording
    Restore MERGES: nothing on this device is deleted; a record from the backup replaces the local one only when it is newer. */
 
 import { dayKey, blobToDataURL, dataURLToBlob, downloadBlob } from './util.js';
@@ -10,11 +10,18 @@ import * as db from './db.js';
 import * as store from './store.js';
 import { loadJszip } from './engines.js';
 
-const FORMAT = 'booknest-backup';
-const VERSION = 1;
-const DATA_STORES = ['books', 'sessions', 'notes', 'highlights', 'bookmarks', 'recalls', 'cards', 'plans', 'studySessions'];
+export const FORMAT = 'booknest-backup';
+export const VERSION = 2;
+export const DATA_STORES = ['books', 'sessions', 'notes', 'highlights', 'bookmarks', 'recalls', 'cards', 'plans', 'studySessions', 'voiceNotes'];
 
 export class BackupError extends Error {}
+
+export function syncVoiceAudioMeta(rec, hasAudioBlob) {
+  if (!rec) return rec;
+  const audioMissing = !hasAudioBlob;
+  if (Boolean(rec.audioMissing) === audioMissing) return rec;
+  return { ...rec, audioMissing };
+}
 
 async function collect() {
   // Make sure the very latest reading positions and any queued sessions are in the database before we copy it.
@@ -44,25 +51,40 @@ export async function exportZip(onProgress = () => {}) {
   const zip = new JSZip();
   zip.file('data.json', JSON.stringify(data));
   const files = await db.getAll('files');
+  const audios = await db.getAll('audio');
+  const totalBlobs = Math.max(1, files.length + audios.length);
   const meta = [];
+  const audioMeta = [];
   let i = 0;
   for (const f of files) {
     zip.file('files/' + f.id, f.blob, { binary: true, compression: 'STORE' }); // PDFs/EPUBs are already compressed
     meta.push({ id: f.id, bookId: f.bookId, name: f.name, type: f.type, size: f.size });
-    onProgress(++i / Math.max(1, files.length));
+    onProgress(++i / totalBlobs);
+  }
+  for (const a of audios) {
+    zip.file('audio/' + a.id, a.blob, { binary: true, compression: 'STORE' });
+    audioMeta.push({
+      id: a.id,
+      voiceId: a.voiceId || a.id,
+      bookId: a.bookId || null,
+      mimeType: a.mimeType || a.blob?.type || 'audio/webm',
+      size: a.size ?? a.blob?.size ?? 0,
+    });
+    onProgress(++i / totalBlobs);
   }
   zip.file('files.json', JSON.stringify(meta));
+  zip.file('audio.json', JSON.stringify(audioMeta));
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   downloadBlob(blob, `booknest-full-backup-${stamp()}.zip`);
   setSettings({ lastBackupAt: Date.now() });
-  return { bytes: blob.size, books: data.stores.books.length, files: files.length };
+  return { bytes: blob.size, books: data.stores.books.length, files: files.length, audio: audios.length };
 }
 
 /** Restore from a File. Returns a summary. Throws BackupError with a human message. */
 export async function restore(file) {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   const isZip = head[0] === 0x50 && head[1] === 0x4b;
-  let data, zip = null, fileMeta = [];
+  let data, zip = null, fileMeta = [], audioMeta = [];
   try {
     if (isZip) {
       const JSZip = await loadJszip();
@@ -70,6 +92,7 @@ export async function restore(file) {
       const d = zip.file('data.json'); if (!d) throw new BackupError('This zip isn’t a BookNest backup (data.json is missing).');
       data = JSON.parse(await d.async('string'));
       const fm = zip.file('files.json'); fileMeta = fm ? JSON.parse(await fm.async('string')) : [];
+      const am = zip.file('audio.json'); audioMeta = am ? JSON.parse(await am.async('string')) : [];
     } else data = JSON.parse(await file.text());
   } catch (e) {
     if (e instanceof BackupError) throw e;
@@ -79,7 +102,11 @@ export async function restore(file) {
   if (!data || data.format !== FORMAT || !data.stores) throw new BackupError('That file isn’t a BookNest backup.');
   if (data.version > VERSION) throw new BackupError('This backup comes from a newer version of BookNest. Update the app and try again.');
 
-  const sum = { added: 0, updated: 0, kept: 0, files: 0, covers: 0, missingFiles: 0, relinked: 0, skippedFiles: 0 };
+  const sum = {
+    added: 0, updated: 0, kept: 0,
+    files: 0, audio: 0, covers: 0,
+    missingFiles: 0, missingAudio: 0, relinked: 0, relinkedAudio: 0, skippedFiles: 0,
+  };
   for (const k of DATA_STORES) {
     const incoming = Array.isArray(data.stores[k]) ? data.stores[k] : [];
     for (const rec of incoming) {
@@ -98,8 +125,8 @@ export async function restore(file) {
   for (const c of Array.isArray(data.covers) ? data.covers : []) {
     try { if (!(await db.get('covers', c.bookId))) { await db.put('covers', { bookId: c.bookId, blob: await dataURLToBlob(c.dataUrl) }); sum.covers++; } } catch { /* skip */ }
   }
-  // Book files (zip only). A file is stored only if its book exists here, was not removed on purpose, and
-  // doesn't already have a working file of its own; nothing already on this device is overwritten.
+
+  // Book files (zip only)
   const fileIds = new Set(await db.keys('files'));
   if (zip) {
     for (const m of fileMeta) {
@@ -114,9 +141,36 @@ export async function restore(file) {
       await db.put('files', { id: m.id, bookId: m.bookId, name: m.name, type: m.type, size: m.size ?? blob.size, blob });
       fileIds.add(m.id); sum.files++;
     }
+
+    // Voice audio blobs (zip only)
+    const audioIds = new Set(await db.keys('audio'));
+    for (const m of audioMeta) {
+      if (!m || !m.id) continue;
+      if (audioIds.has(m.id)) continue;
+      const entry = zip.file('audio/' + m.id); if (!entry) continue;
+      const vn = await db.get('voiceNotes', m.id);
+      if (!vn) continue;
+      const raw = await entry.async('blob');
+      const mimeType = m.mimeType || vn.mimeType || 'audio/webm';
+      const blob = new Blob([raw], { type: mimeType });
+      await db.put('audio', { id: m.id, voiceId: m.id, bookId: vn.bookId || m.bookId || null, mimeType, size: m.size ?? blob.size, blob });
+      audioIds.add(m.id); sum.audio++;
+    }
   }
-  // Re-link every book to its file. A book can end up pointing at nothing (restored from a .json first, or its
-  // pointer was cleared) while the file itself is in the database, so match them up by the file's bookId.
+
+  // Sync voiceNotes audioMissing flags against actual audio blobs present
+  const audioIdsNow = new Set(await db.keys('audio'));
+  for (const v of await db.getAll('voiceNotes')) {
+    const hasBlob = audioIdsNow.has(v.id);
+    const synced = syncVoiceAudioMeta(v, hasBlob);
+    if (synced !== v) {
+      await db.put('voiceNotes', synced);
+      if (hasBlob) sum.relinkedAudio++;
+    }
+    if (!hasBlob) sum.missingAudio++;
+  }
+
+  // Re-link every book to its file.
   const fileRows = (await db.getAll('files')).map((f) => ({ id: f.id, bookId: f.bookId, name: f.name, size: f.size, type: f.type }));
   const fits = (b, f) => !f.type || (b.format === 'pdf' ? f.type === 'application/pdf' : b.format === 'epub' ? f.type === 'application/epub+zip' : true);
   for (const b of await db.getAll('books')) {
@@ -125,7 +179,7 @@ export async function restore(file) {
     const cands = fileRows.filter((f) => f.bookId === b.id && fits(b, f));
     const f = cands.find((c) => c.name === b.fileName) || cands[0];
     if (f) { await db.put('books', { ...b, fileId: f.id, fileName: f.name, fileSize: f.size, needsFile: false, updatedAt: Date.now() }); sum.relinked++; }
-    else if (b.fileId || !b.needsFile) { await db.put('books', { ...b, fileId: null, needsFile: true }); sum.missingFiles++; } // no file anywhere: the reader offers "attach the file"
+    else if (b.fileId || !b.needsFile) { await db.put('books', { ...b, fileId: null, needsFile: true }); sum.missingFiles++; }
   }
   if (data.settings && typeof data.settings === 'object') {
     const cur = getSettings();

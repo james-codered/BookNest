@@ -2,11 +2,12 @@
    - Precaches the app shell so BookNest opens offline (even with the local server stopped).
    - Same-origin: network first (so updates show up), falling back to the cache.
    - Fonts: cache first, refreshed in the background.
+   - Handles optional Web Push notifications and notification clicks.
    - PDF.js / EPUB.js are NOT handled here: engines.js keeps them in their own cache (booknest-engines-v1),
      which this worker never deletes.
    Bump VERSION whenever any file in PRECACHE changes. */
 
-const VERSION = 'v1.2.0-text-test';
+const VERSION = 'v2.1.0-premium-ui';
 const SHELL = 'booknest-shell-' + VERSION;
 const FONTS = 'booknest-fonts-v1';
 
@@ -25,6 +26,7 @@ const PRECACHE = [
   'icons/icon.svg',
   'index.html',
   'js/backup.js',
+  'js/chimes.js',
   'js/db.js',
   'js/egg.js',
   'js/engines.js',
@@ -33,6 +35,7 @@ const PRECACHE = [
   'js/main.js',
   'js/reader-epub.js',
   'js/reader-pdf.js',
+  'js/reminders.js',
   'js/settings.js',
   'js/stats.js',
   'js/study-session.js',
@@ -41,6 +44,7 @@ const PRECACHE = [
   'js/timer.js',
   'js/ui.js',
   'js/util.js',
+  'js/voice.js',
   'js/views/book-form.js',
   'js/views/book.js',
   'js/views/creator.js',
@@ -52,11 +56,12 @@ const PRECACHE = [
   'js/views/plan.js',
   'js/views/profile.js',
   'js/views/reader.js',
+  'js/views/recall.js',
+  'js/views/reminders.js',
   'js/views/study-finish.js',
   'js/views/study-history.js',
-  'js/views/recall.js',
   'js/widgets.js',
-  'manifest.json'
+  'manifest.json',
 ];
 
 self.addEventListener('install', (e) => {
@@ -83,6 +88,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/api/')) return;
     e.respondWith((async () => {
       const cache = await caches.open(SHELL);
       try {
@@ -108,4 +114,59 @@ self.addEventListener('fetch', (e) => {
     })());
   }
   // everything else (the CDN readers) goes straight to the network / engines.js cache
+});
+
+/* ---------- Optional Web Push reminders ---------- */
+self.addEventListener('push', (e) => {
+  let payload = {};
+  try { payload = e.data ? e.data.json() : {}; } catch { payload = { body: e.data ? e.data.text() : '' }; }
+  const title = payload.title || 'BookNest';
+  const options = {
+    body: payload.body || 'Whenever you’re ready for a few quiet minutes with your book.',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    tag: payload.tag || 'booknest-reminder',
+    renotify: true,
+    data: { url: payload.url || './index.html#/plan', ...(payload.data || {}) },
+    actions: payload.actions || [
+      { action: 'open', title: 'Read now' },
+      { action: 'snooze', title: 'Snooze 1h' },
+    ],
+  };
+  e.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  const notif = e.notification;
+  const data = notif.data || {};
+  notif.close();
+
+  if (e.action === 'snooze' && data.deviceId) {
+    e.waitUntil((async () => {
+      try {
+        await fetch('./api/push/snooze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId: data.deviceId, snoozeToken: data.snoozeToken || null, minutes: 60 }),
+        });
+      } catch { /* ignore when offline */ }
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const c of clients) c.postMessage({ type: 'bn:snoozed', until: Date.now() + 3600_000 });
+    })());
+    return;
+  }
+
+  const targetUrl = new URL(data.url || './index.html#/plan', self.location.origin).href;
+  e.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of list) {
+      if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+        await client.focus();
+        const hash = new URL(targetUrl).hash;
+        if (hash) client.postMessage({ type: 'bn:navigate', hash });
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(targetUrl);
+  })());
 });

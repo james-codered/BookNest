@@ -1,12 +1,14 @@
-/* Journal — one notebook for reflections, lessons, quotations and notes,
+/* Journal — one notebook for reflections, lessons, quotations, voice reflections and notes,
    with highlights from EPUBs merged into the feed. Drafts autosave and survive refreshes. */
 
-import { html, raw, esc, $, $$, delegate, setHTML, fmtDate, relDay, excerpt, debounce, dayKey } from '../util.js';
+import { html, raw, $, $$, delegate, setHTML, fmtDate, relDay, excerpt, debounce, dayKey, plural } from '../util.js';
 import { icon } from '../icons.js';
 import * as store from '../store.js';
-import { openSheet, toast, undoToast, emptyState, bindAutoGrow, confirmDialog } from '../ui.js';
-import { bookOptions } from '../widgets.js';
+import { openSheet, toast, undoToast, emptyState, bindAutoGrow } from '../ui.js';
+import { bookOptions, voicePlayerHTML } from '../widgets.js';
 import { HL_COLORS } from '../reader-epub.js';
+import { StudyTracker, pageRanges } from '../study.js';
+import { bindAudioPlayer } from '../voice.js';
 
 const KINDS = [['note', 'Note'], ['reflection', 'Reflection'], ['lesson', 'Lesson'], ['quote', 'Quotation']];
 const KIND_LABEL = Object.fromEntries(KINDS);
@@ -96,6 +98,21 @@ export async function mount(root, [tab], ctx) {
   let q = '', kind = '', bookFilter = '';
   try { bookFilter = sessionStorage.getItem('bn.jfilter') || ''; sessionStorage.removeItem('bn.jfilter'); } catch { /* ignore */ }
   let reviveSeed = 0;
+  let playerCleanups = [];
+  const clearPlayers = () => { playerCleanups.splice(0).forEach((fn) => { try { fn(); } catch { /* ignore */ } }); };
+  ctx.cleanup(clearPlayers);
+
+  function bindPlayersIn(container) {
+    for (const wrap of $$('.voice-player[data-vp-id]', container)) {
+      const vid = wrap.dataset.vpId;
+      const v = store.S.voiceNotes.get(vid);
+      if (!v || v.audioMissing) continue;
+      playerCleanups.push(bindAudioPlayer(wrap, {
+        loadBlob: () => store.getAudioBlob(vid),
+        durationSec: v.durationSec || 0,
+      }));
+    }
+  }
 
   root.innerHTML = `<div class="page" id="jr"><header class="screen-head row row--between"><div><h1 class="display">Journal</h1></div><button type="button" class="btn btn--primary btn--sm" data-new>${icon('plus', 16)}Write</button></header>
     <div class="seg" id="jr-seg" role="tablist"><button type="button" data-seg="entries">Entries</button><button type="button" data-seg="recall">Recall</button><button type="button" data-seg="sessions">Sessions</button></div><div id="jr-body" class="mt-4"></div></div>`;
@@ -106,21 +123,32 @@ export async function mount(root, [tab], ctx) {
   function feed() {
     const notes = store.list('notes').map((n) => ({ t: 'note', id: n.id, at: n.updatedAt, n }));
     const hls = store.list('highlights').map((h) => ({ t: 'hl', id: h.id, at: h.createdAt, h }));
+    const voices = store.list('voiceNotes').map((v) => ({ t: 'voice', id: v.id, at: v.createdAt || v.updatedAt, v }));
     const ql = q.trim().toLowerCase();
-    return [...notes, ...hls].filter((x) => {
-      const bid = x.n ? x.n.bookId : x.h.bookId;
+    return [...notes, ...hls, ...voices].filter((x) => {
+      const bid = x.n ? x.n.bookId : x.h ? x.h.bookId : x.v.bookId;
       if (bookFilter && bid !== bookFilter) return false;
       if (kind === 'highlight') { if (x.t !== 'hl') return false; }
+      else if (kind === 'voice') { if (x.t !== 'voice') return false; }
       else if (kind && (x.t !== 'note' || x.n.kind !== kind)) return false;
       if (!ql) return true;
-      const text = x.n ? `${x.n.title} ${x.n.body} ${x.n.quote} ${store.bookTitle(x.n.bookId)}` : `${x.h.text} ${x.h.note} ${store.bookTitle(x.h.bookId)}`;
+      const linkedRecall = x.v?.recallId ? store.S.recalls.get(x.v.recallId) : null;
+      const text = x.n
+        ? `${x.n.title} ${x.n.body} ${x.n.quote} ${store.bookTitle(x.n.bookId)}`
+        : x.h
+          ? `${x.h.text} ${x.h.note} ${store.bookTitle(x.h.bookId)}`
+          : `${x.v.title} ${linkedRecall?.text || ''} ${store.bookTitle(x.v.bookId)}`;
       return text.toLowerCase().includes(ql);
     }).sort((a, b) => b.at - a.at);
   }
 
   function renderEntries() {
-    const all = store.list('notes').length + store.list('highlights').length;
-    if (!all) { setHTML(body, emptyState({ art: 'pen', title: 'Your notebook is empty', text: 'Reflections, lessons and favourite passages gather here. Start with one sentence about what you’re reading.', cta: 'Write the first entry', ctaAttr: 'data-new' })); return; }
+    clearPlayers();
+    const all = store.list('notes').length + store.list('highlights').length + store.list('voiceNotes').length;
+    if (!all) {
+      setHTML(body, emptyState({ art: 'pen', title: 'Your notebook is empty', text: 'Reflections, lessons, voice notes and favourite passages gather here. Start with one sentence about what you’re reading.', cta: 'Write the first entry', ctaAttr: 'data-new' }));
+      return;
+    }
     const items = feed();
     const books = store.activeBooks();
     const old = store.list('notes').filter((n) => Date.now() - n.createdAt > 7 * 86400000);
@@ -129,21 +157,38 @@ export async function mount(root, [tab], ctx) {
     setHTML(body, html`
       <div class="searchbar">${raw(icon('search', 18))}<input class="input input--bare" id="jr-q" type="search" placeholder="Search your notes" value="${q}" aria-label="Search journal" autocomplete="off">${q ? html`<button type="button" class="iconbtn" data-clear aria-label="Clear search">${raw(icon('x', 18))}</button>` : ''}</div>
       <div class="chips" role="group" aria-label="Filter by type">
-        ${[['', 'All'], ...KINDS, ['highlight', 'Highlights']].map(([v, l]) => html`<button type="button" class="chip" data-kind="${v}" aria-pressed="${v === kind}">${l}</button>`)}
+        ${[['', 'All'], ...KINDS, ['voice', 'Voice'], ['highlight', 'Highlights']].map(([v, l]) => html`<button type="button" class="chip" data-kind="${v}" aria-pressed="${v === kind}">${l}</button>`)}
       </div>
       ${books.length ? html`<label class="field mt-3"><span class="visually-hidden">Book</span><select class="select" id="jr-book">${bookOptions(books, bookFilter, { none: 'All books' })}</select></label>` : ''}
       ${revive && !q && !kind && !bookFilter ? html`<section class="revisit mt-4" aria-label="Revisit"><div class="row row--between"><span class="kicker">Revisit · ${relDay(revive.createdAt)}</span><button type="button" class="textbtn" data-another>Another</button></div>
         <button type="button" class="revisit__body" data-edit="${revive.id}"><p class="serif clamp-4">${excerpt(revive.quote || revive.body || revive.title, 260)}</p>${revive.bookId && store.bookTitle(revive.bookId) ? html`<p class="small muted mt-2">${store.bookTitle(revive.bookId)}</p>` : ''}</button></section>` : ''}
       ${items.length ? html`<ul class="feed mt-4">${items.map(card)}</ul>` : html`<p class="muted mt-5 center">Nothing matches.</p>`}`);
-    const input = $('#jr-q', body);
-    if (input && document.activeElement && document.activeElement.id === 'jr-q') { /* keep focus */ }
+    bindPlayersIn(body);
   }
+
   function card(x) {
     if (x.t === 'hl') {
       const h = x.h;
       return html`<li><div class="entry entry--hl"><span class="kicker"><span class="hl-dot" style="--c:${HL_COLORS[h.color] || HL_COLORS.ochre}"></span>Highlight · ${fmtDate(h.createdAt)}</span>
         <p class="serif entry__quote">${h.text}</p>${h.note ? html`<p class="entry__body">${h.note}</p>` : ''}
         <div class="row row--between mt-2"><span class="small muted truncate">${store.bookTitle(h.bookId)}</span><button type="button" class="textbtn" data-open-hl="${h.id}">Open in book</button></div></div></li>`;
+    }
+    if (x.t === 'voice') {
+      const v = x.v;
+      const linked = v.recallId ? store.S.recalls.get(v.recallId) : null;
+      return html`<li><div class="entry">
+        <div class="row row--between" style="gap:8px">
+          <span class="kicker">${raw(icon('mic', 13))} Voice · ${fmtDate(v.createdAt)}</span>
+          <div class="row" style="gap:12px">
+            <button type="button" class="textbtn" data-editvoice="${v.id}">Edit</button>
+            <button type="button" class="textbtn textbtn--danger" data-delvoice="${v.id}">Delete</button>
+          </div>
+        </div>
+        ${v.title ? html`<h3 class="entry__title">${v.title}</h3>` : ''}
+        ${linked?.text ? html`<p class="entry__body clamp-4">${linked.text}</p>` : ''}
+        ${voicePlayerHTML(v)}
+        ${v.bookId && store.bookTitle(v.bookId) ? html`<span class="small muted truncate">${store.bookTitle(v.bookId)}</span>` : ''}
+      </div></li>`;
     }
     const n = x.n;
     return html`<li><button type="button" class="entry" data-edit="${n.id}">
@@ -155,22 +200,63 @@ export async function mount(root, [tab], ctx) {
   }
 
   async function renderRecall() {
+    clearPlayers();
     const { dueCards, awaitingRecall } = await import('./recall.js');
-    const due = dueCards(); const awaiting = awaitingRecall();
-    const recalls = store.list('recalls').sort((a, b) => b.createdAt - a.createdAt);
+    if (seg !== 'recall') return;
+    const due = dueCards();
+    const awaiting = awaitingRecall();
+    const recalls = store.list('recalls');
+    const voices = store.list('voiceNotes');
     const cards = store.list('cards').sort((a, b) => b.createdAt - a.createdAt);
+
+    // Build unified recall & voice timeline without duplicating paired recall+voice items
+    const pairedVoiceIds = new Set();
+    const memoryItems = [];
+    for (const r of recalls) {
+      const v = r.voiceId ? store.S.voiceNotes.get(r.voiceId) : null;
+      if (v) pairedVoiceIds.add(v.id);
+      memoryItems.push({ kind: v ? 'both' : 'recall', at: r.createdAt || r.updatedAt || 0, r, v });
+    }
+    for (const v of voices) {
+      if (pairedVoiceIds.has(v.id)) continue;
+      const linked = v.recallId ? store.S.recalls.get(v.recallId) : null;
+      if (linked) continue;
+      memoryItems.push({ kind: 'voice', at: v.createdAt || v.updatedAt || 0, r: null, v });
+    }
+    memoryItems.sort((a, b) => b.at - a.at);
+
     setHTML(body, html`
       ${due.length ? html`<section class="reviewcta"><p class="serif" style="font-size:var(--t-lead)">${due.length} ${due.length === 1 ? 'question is' : 'questions are'} ready to review.</p><button type="button" class="btn btn--primary mt-3" data-review>${raw(icon('repeat', 18))}Start review</button></section>` : ''}
-      ${awaiting.length ? html`<section><div class="section-head"><span class="kicker">Awaiting recall</span></div><ul class="list">${awaiting.slice(0, 5).map((s) => html`<li><button type="button" class="item" data-recall-session="${s.id}"><div class="grow"><p class="serif" style="font-size:var(--t-lead)">${store.bookTitle(s.bookId) || 'Reading session'}</p><p class="small muted">${relDay(s.endedAt)} · ${Math.round(s.seconds / 60)} min</p></div>${raw(icon('chevron-right', 18))}</button></li>`)}</ul></section>` : ''}
+      ${awaiting.length ? html`<section><div class="section-head"><span class="kicker">Awaiting recall</span></div><ul class="list">${awaiting.slice(0, 5).map((s) => html`<li><button type="button" class="item" data-recall-session="${s.id}" data-skind="${s.kind}"><div class="grow"><p class="serif" style="font-size:var(--t-lead)">${store.bookTitle(s.bookId) || 'Reading session'}</p><p class="small muted">${relDay(s.endedAt)} · ${Math.max(1, Math.round(s.seconds / 60))} min${s.pages.length ? ` · ${plural(s.pages.length, 'page')} (p. ${pageRanges(s.pages)})` : ''}</p></div>${raw(icon('chevron-right', 18))}</button></li>`)}</ul></section>` : ''}
       <section><div class="section-head"><span class="kicker">Your questions</span><button type="button" class="textbtn" data-newcard style="order:3">${raw(icon('plus', 14))} New</button></div>
         ${cards.length ? html`<ul class="list">${cards.map((c) => html`<li><button type="button" class="item" data-editcard="${c.id}"><div class="grow"><p class="serif clamp-2" style="font-size:var(--t-lead)">${c.q}</p><p class="small muted">${store.bookTitle(c.bookId) ? store.bookTitle(c.bookId) + ' · ' : ''}${!c.dueOn || c.dueOn <= dayKey() ? 'Due' : 'Next ' + c.dueOn}</p></div></button></li>`)}</ul>`
           : emptyState({ art: 'cards', title: 'No questions yet', text: 'After a session, add a question you’d like to be able to answer next week. You write both sides, nothing is generated.', cta: 'Write a question', ctaAttr: 'data-newcard' })}</section>
-      <section><div class="section-head"><span class="kicker">What you remembered</span></div>
-        ${recalls.length ? html`<ul class="feed">${recalls.slice(0, 30).map((r) => html`<li><button type="button" class="entry" data-editrecall="${r.id}"><span class="kicker">${fmtDate(r.createdAt)}${r.understood ? ' · understood' : ''}</span><p class="entry__body clamp-4">${r.text}</p><span class="small muted truncate">${store.bookTitle(r.bookId)}</span></button></li>`)}</ul>`
-          : html`<p class="muted small">After a reading session you’ll be asked what you remember. Your answers collect here.</p><button type="button" class="btn btn--secondary btn--sm mt-3" data-newrecall>${raw(icon('lightbulb', 16))}Recall something now</button>`}</section>`);
+      <section><div class="section-head"><span class="kicker">What you remembered</span><button type="button" class="textbtn" data-newrecall style="order:3">${raw(icon('plus', 14))} Add</button></div>
+        ${memoryItems.length ? html`<ul class="feed">${memoryItems.slice(0, 30).map((it) => {
+          const bid = it.r?.bookId ?? it.v?.bookId ?? null;
+          const title = it.v?.title || it.r?.title || '';
+          const meta = `${fmtDate(it.at)}${it.r?.understood ? ' · understood' : ''}${it.v ? ' · voice' : ''}`;
+          return html`<li><div class="entry">
+            <div class="row row--between" style="gap:8px">
+              <span class="kicker">${it.v ? raw(icon('mic', 13)) : ''} ${meta}</span>
+              <div class="row" style="gap:12px">
+                ${it.r ? html`<button type="button" class="textbtn" data-editrecall="${it.r.id}">Edit</button>`
+                  : html`<button type="button" class="textbtn" data-editvoice="${it.v.id}">Edit</button>`}
+                ${it.v ? html`<button type="button" class="textbtn textbtn--danger" data-delvoice="${it.v.id}">Delete audio</button>` : ''}
+              </div>
+            </div>
+            ${title ? html`<h3 class="entry__title">${title}</h3>` : ''}
+            ${it.r?.text ? html`<p class="entry__body clamp-4">${it.r.text}</p>` : ''}
+            ${it.v ? voicePlayerHTML(it.v) : ''}
+            ${bid && store.bookTitle(bid) ? html`<span class="small muted truncate">${store.bookTitle(bid)}</span>` : ''}
+          </div></li>`;
+        })}</ul>`
+          : html`<p class="muted small">After a reading session you’ll be invited to write or record what stayed with you. Your reflections collect here.</p><button type="button" class="btn btn--secondary btn--sm mt-3" data-newrecall>${raw(icon('lightbulb', 16))}Recall something now</button>`}</section>`);
+    bindPlayersIn(body);
   }
 
   async function renderSessions() {
+    clearPlayers();
     const m = await import('./study-history.js');
     if (seg !== 'sessions') return; // the user switched tabs while the module loaded
     setHTML(body, m.renderSessionsTab(sess));
@@ -178,7 +264,7 @@ export async function mount(root, [tab], ctx) {
 
   function render() { segState(); if (seg === 'recall') renderRecall(); else if (seg === 'sessions') renderSessions(); else renderEntries(); }
   render();
-  ctx.onData(() => { if (document.activeElement && document.activeElement.id === 'jr-q') return; render(); }, ['notes', 'highlights', 'recalls', 'cards', 'sessions', 'books', 'studySessions']);
+  ctx.onData(() => { if (document.activeElement && document.activeElement.id === 'jr-q') return; render(); }, ['notes', 'highlights', 'recalls', 'cards', 'sessions', 'books', 'studySessions', 'voiceNotes']);
 
   delegate(root, 'click', '[data-seg]', (_e, el) => { seg = el.dataset.seg; history.replaceState(null, '', seg === 'recall' ? '#/journal/recall' : seg === 'sessions' ? '#/journal/sessions' : '#/journal'); render(); });
   delegate(root, 'click', '[data-new]', () => openEntryEditor({ bookId: bookFilter || null }));
@@ -203,7 +289,57 @@ export async function mount(root, [tab], ctx) {
   delegate(root, 'click', '[data-review]', async () => (await R()).openReview());
   delegate(root, 'click', '[data-newcard]', async () => (await R()).openCardForm({ bookId: bookFilter || null }));
   delegate(root, 'click', '[data-editcard]', async (_e, el) => (await R()).openCardForm({ card: store.S.cards.get(el.dataset.editcard) }));
-  delegate(root, 'click', '[data-newrecall]', async () => (await R()).openRecallForm({}));
-  delegate(root, 'click', '[data-editrecall]', async (_e, el) => (await R()).openRecallForm({ recall: store.S.recalls.get(el.dataset.editrecall), bookId: store.S.recalls.get(el.dataset.editrecall).bookId }));
-  delegate(root, 'click', '[data-recall-session]', async (_e, el) => { const s = store.S.sessions.get(el.dataset.recallSession); (await R()).openRecallForm({ bookId: s.bookId, sessionId: s.id }); });
+  delegate(root, 'click', '[data-newrecall]', async () => (await R()).openRecallForm({ bookId: bookFilter || null }));
+  delegate(root, 'click', '[data-editrecall]', async (_e, el) => {
+    const r = store.S.recalls.get(el.dataset.editrecall);
+    if (r) (await R()).openRecallForm({ recall: r, bookId: r.bookId });
+  });
+  delegate(root, 'click', '[data-editvoice]', async (_e, el) => {
+    const v = store.S.voiceNotes.get(el.dataset.editvoice);
+    if (v) (await R()).openRecallForm({ voiceNote: v, bookId: v.bookId });
+  });
+  delegate(root, 'click', '[data-delvoice]', async (_e, el) => {
+    const id = el.dataset.delvoice;
+    const v = store.S.voiceNotes.get(id); if (!v) return;
+    const blob = await store.getAudioBlob(id);
+    await store.deleteVoiceReflection(id);
+    undoToast('Voice reflection deleted.', async () => {
+      if (blob) await store.restoreVoiceReflection(v, blob);
+      else await store.upsert('voiceNotes', v);
+      if (v.recallId && store.S.recalls.has(v.recallId)) {
+        const rec = store.S.recalls.get(v.recallId);
+        await store.upsert('recalls', { ...rec, voiceId: v.id });
+      }
+    });
+  });
+  delegate(root, 'click', '[data-recall-session]', async (_e, el) => {
+    const sid = el.dataset.recallSession;
+    const kindS = el.dataset.skind;
+    if (kindS === 'study') {
+      const st = store.S.studySessions.get(sid);
+      if (!st) return;
+      (await R()).openRecallForm({
+        bookId: st.bookId,
+        studySessionId: st.id,
+        intro: {
+          mins: Math.max(1, Math.round((st.activeSeconds || 0) / 60)),
+          book: st.bookId ? store.bookById(st.bookId) : null,
+          completed: true,
+          pages: StudyTracker.countedPages(st),
+        },
+      });
+    } else {
+      const s = store.S.sessions.get(sid);
+      if (!s) return;
+      (await R()).openRecallForm({
+        bookId: s.bookId,
+        sessionId: s.id,
+        intro: {
+          mins: Math.max(1, Math.round((s.seconds || 0) / 60)),
+          book: s.bookId ? store.bookById(s.bookId) : null,
+          completed: s.completed,
+        },
+      });
+    }
+  });
 }

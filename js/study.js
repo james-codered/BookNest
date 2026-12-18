@@ -30,6 +30,13 @@ export const STUDY = Object.freeze({
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
+function pushSpan(spans, start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+  const prev = spans[spans.length - 1];
+  if (prev && start <= prev[1]) prev[1] = Math.max(prev[1], end);
+  else spans.push([start, end]);
+}
+
 export class StudyTracker {
   /**
    * @param {{bookId:string, totalPages:number|null, startPage:number, now?:()=>number, id:string, cfg?:object}} o
@@ -43,7 +50,7 @@ export class StudyTracker {
       status: 'active', endReason: null,
       startedAt: t, endedAt: null, lastActiveAt: t,
       activeSeconds: 0, totalPages: totalPages || null, startPage, endPage: startPage,
-      pages: {}, trail: [[startPage, t]], removed: [], added: [],
+      pages: {}, trail: [[startPage, t]], spans: [], removed: [], added: [],
       pauses: { idle: 0, background: 0 },
     };
     this.cur = startPage;
@@ -51,7 +58,15 @@ export class StudyTracker {
     this.pauseReason = null;        // 'idle' | 'background' | 'sheet'
     this.lastInteractionAt = t;
     this.mark = t;                  // time up to which active time has been accounted
+    this._spanStart = t;
     this.dirty = true;
+  }
+
+  _closeSpan(endTs = this.session.lastActiveAt) {
+    if (this._spanStart == null) return;
+    const start = this._spanStart;
+    this._spanStart = null;
+    pushSpan(this.session.spans, start, endTs);
   }
 
   /* ---- time accounting ---- */
@@ -68,7 +83,10 @@ export class StudyTracker {
       this.dirty = true;
     }
     this.mark = Math.max(this.mark, t);
-    if (t >= limit) { this.state = 'paused'; this.pauseReason = 'idle'; this.session.pauses.idle++; this.dirty = true; }
+    if (t >= limit) {
+      this._closeSpan(this.session.lastActiveAt);
+      this.state = 'paused'; this.pauseReason = 'idle'; this.session.pauses.idle++; this.dirty = true;
+    }
   }
 
   /** Heartbeat. Applies the idle rule even if no other event arrives. */
@@ -79,7 +97,9 @@ export class StudyTracker {
     if (this.state === 'ended') return;
     const t = this.now();
     this._account(t);
-    if (this.state === 'paused' && this.pauseReason === 'idle') { this.state = 'active'; this.pauseReason = null; this.mark = t; }
+    if (this.state === 'paused' && this.pauseReason === 'idle') {
+      this.state = 'active'; this.pauseReason = null; this.mark = t; this._spanStart = t; this.dirty = true;
+    }
     if (this.state === 'active') this.lastInteractionAt = t;
   }
 
@@ -98,6 +118,7 @@ export class StudyTracker {
     if (this.state !== 'active') { if (this.state === 'paused' && reason === 'background') this.pauseReason = 'background'; return; }
     this._account();
     if (this.state !== 'active') return;         // the idle rule just paused it
+    this._closeSpan(this.session.lastActiveAt);
     this.state = 'paused'; this.pauseReason = reason;
     if (reason === 'background') this.session.pauses.background++;
     this.dirty = true;
@@ -107,7 +128,7 @@ export class StudyTracker {
   resume() {
     if (this.state !== 'paused') return;
     const t = this.now();
-    this.state = 'active'; this.pauseReason = null; this.mark = t; this.lastInteractionAt = t; this.dirty = true;
+    this.state = 'active'; this.pauseReason = null; this.mark = t; this.lastInteractionAt = t; this._spanStart = t; this.dirty = true;
   }
 
   /* ---- what counts ---- */
@@ -137,7 +158,11 @@ export class StudyTracker {
     this._account();
     const s = this.session;
     const pages = {}; for (const [k, v] of Object.entries(s.pages)) pages[k] = round1(v);
-    return { ...s, pages, activeSeconds: round1(s.activeSeconds),
+    const spans = s.spans.map((x) => [x[0], x[1]]);
+    if (this.state === 'active' && this._spanStart != null && s.lastActiveAt > this._spanStart) {
+      pushSpan(spans, this._spanStart, s.lastActiveAt);
+    }
+    return { ...s, pages, spans, activeSeconds: round1(s.activeSeconds),
       // The result of the rules above, stored with the record so later features never have to re-derive it:
       countedPages: this.counted().map((c) => c.page), minPageSeconds: this.cfg.MIN_PAGE_SECONDS,
       trail: s.trail.map((x) => [...x]), removed: [...s.removed], added: [...s.added], pauses: { ...s.pauses } };
@@ -150,6 +175,7 @@ export class StudyTracker {
   /** Stop for good. status: 'completed' (user finished) | 'unfinished' (left without finishing). */
   end(status, endReason) {
     this._account();
+    this._closeSpan(this.session.lastActiveAt);
     this.state = 'ended'; this.pauseReason = null;
     const t = this.now();
     this.session.status = status; this.session.endReason = endReason;
