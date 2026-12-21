@@ -2,7 +2,7 @@
    The timer panel is shared: it lives on this screen and inside a sheet in the reader. */
 
 import { html, raw, esc, $, delegate, setHTML, dayKey, addDays, fmtClock, fmtKey, fmtDur, plural } from '../util.js';
-import { icon } from '../icons.js';
+import { icon, artIcon } from '../icons.js';
 import { getSettings, setSettings } from '../settings.js';
 import * as store from '../store.js';
 import * as timer from '../timer.js';
@@ -158,17 +158,25 @@ export async function mount(root, _p, ctx) {
         <div class="bar bar--thick mt-2" style="--p:${Math.min(1, todaySec / (goal * 60)).toFixed(3)}"><i></i></div></section>
 
       <section aria-label="Study reminders"><div class="section-head"><span class="kicker">Study reminders</span><button type="button" class="textbtn" data-reminders style="order:3">${s.reminders.enabled ? 'Manage' : 'Set up'}</button></div>
-        <div class="card row row--between" style="gap:12px;align-items:center">
-          <div class="row" style="gap:10px;align-items:flex-start">
-            ${raw(icon('bell', 18))}
-            <div>
-              <strong>${remSummary.label}</strong>
-              <p class="small muted mt-1">${remSummary.detail}</p>
+        <div class="card stack">
+          <div class="row row--between" style="gap:12px;align-items:center">
+            <div class="row" style="gap:12px;align-items:center">
+              ${raw(artIcon('bell-3d', 36))}
+              <div>
+                <strong>${remSummary.label}</strong>
+                <p class="small muted mt-1">${remSummary.detail}</p>
+              </div>
             </div>
+            ${s.reminders.enabled && remPausedOrSnoozed
+              ? html`<button type="button" class="btn btn--secondary btn--sm" data-reminders-resume>Resume</button>`
+              : ''}
           </div>
-          ${s.reminders.enabled && remPausedOrSnoozed
-            ? html`<button type="button" class="btn btn--secondary btn--sm" data-reminders-resume>Resume</button>`
-            : ''}
+          ${s.reminders.enabled && reminders.permissionState() === 'default' && !s.reminders.notifPromptDismissedAt ? html`
+            <div class="rem-actions" style="border-top:1px solid var(--line);padding-top:10px">
+              <button type="button" class="btn btn--primary btn--sm" data-plan-enable-notif>${raw(icon('bell', 14))}Enable notifications</button>
+              <button type="button" class="btn btn--quiet btn--sm" data-plan-dismiss-notif>Not now</button>
+            </div>
+          ` : ''}
         </div>
       </section>
 
@@ -207,6 +215,16 @@ export async function mount(root, _p, ctx) {
     await reminders.snoozeReminders(null);
     render();
     toast('Reminders resumed.');
+  });
+  delegate(body, 'click', '[data-plan-enable-notif]', async () => {
+    const res = await reminders.enableReminders();
+    render();
+    if (res.permission === 'granted') toast(res.pushSynced ? 'Notifications enabled and connected.' : 'Browser notifications enabled.');
+    else if (res.permission === 'denied') toast('Notifications were blocked. Open Manage reminders for help.', { error: true });
+  });
+  delegate(body, 'click', '[data-plan-dismiss-notif]', () => {
+    setSettings({ reminders: { notifPromptDismissedAt: Date.now() } });
+    render();
   });
   delegate(body, 'click', '[data-newplan]', () => openPlanForm({}));
   delegate(body, 'click', '[data-editplan]', (_e, el) => openPlanForm({ plan: store.S.plans.get(el.dataset.editplan) }));

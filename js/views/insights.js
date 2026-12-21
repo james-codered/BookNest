@@ -1,16 +1,24 @@
 /* Insights — only what the recorded data supports. No placeholders, no invented numbers. */
 
 import { html, raw, $, setHTML, delegate, dayKey, fmtDur, fmtDate, fmtKey, fmtMonth, plural } from '../util.js';
-import { icon } from '../icons.js';
+import { icon, artIcon } from '../icons.js';
 import * as store from '../store.js';
 import * as stats from '../stats.js';
+import * as ai from '../ai.js';
 import { getSettings } from '../settings.js';
 import { emptyState } from '../ui.js';
+import { aiErrorHTML } from './ai-studio.js';
 
 export function mount(root, _p, ctx) {
   root.innerHTML = '<div class="page" id="in"></div>';
   const page = $('#in', root);
   let monthOffset = 0;
+  let aiBusy = false;
+  let aiBrief = null;
+  let aiErr = null;
+  let lastSummary = null;
+  let lastBooks = [];
+  let lastRecent = [];
 
   function render() {
     const sessions = store.list('sessions');
@@ -59,9 +67,45 @@ export function mount(root, _p, ctx) {
     if (summary.pages.pagesRead) honestBits.push(plural(summary.pages.pagesRead, 'page'));
     if (reflectionTotal) honestBits.push(plural(reflectionTotal, 'reflection'));
     const subtitle = honestBits.length ? `From ${honestBits.join(' · ')}.` : 'From your saved reading records.';
+    lastSummary = {
+      totalMinutes: Math.round(total / 60),
+      weekMinutes: Math.round((weeks[weeks.length - 1]?.seconds || 0) / 60),
+      pagesRead: summary.pages.pagesRead,
+      uniquePages: summary.pages.uniquePages,
+      streak: st.current,
+      sessionsCompleted: summary.completedSessions,
+      reflections: reflectionTotal,
+      notes: summary.notesCount + summary.highlightsCount,
+      cards: summary.cardsTotal,
+      dueCards: summary.cardsDue,
+      dailyGoalMinutes: getSettings().dailyMinutes,
+    };
+    lastBooks = books.slice(0, 8).map((b) => ({ title: b.title, progress: Math.round((b.progress || 0) * 100), status: b.status }));
+    lastRecent = recalls.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 4).map((r) => (r.title || r.text || '').slice(0, 200)).filter(Boolean);
 
     setHTML(page, html`
       <header class="screen-head"><div><h1 class="display">Insights</h1><p class="muted">${subtitle}</p></div></header>
+
+      <section class="ai-card" aria-label="Reading Intelligence">
+        <div class="row row--between" style="gap:12px;align-items:center;flex-wrap:wrap">
+          <div class="row" style="gap:12px;align-items:center;min-width:200px;flex:1">
+            ${raw(artIcon('insight-3d', 44))}
+            <div>
+              <span class="ai-badge">${raw(icon('sparkles', 11))} Reading Intelligence</span>
+              <h2 class="ai-card__title">${aiBrief ? aiBrief.headline : 'Your reading brief'}</h2>
+              ${!aiBrief && !aiBusy ? html`<p class="ai-card__sub">An honest synthesis of your actual reading time, pages, reflections, and next step.</p>` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm" data-ai-brief ${aiBusy ? 'disabled' : ''}>${aiBusy ? 'Reading…' : aiBrief ? 'Refresh' : 'Generate brief'}</button>
+        </div>
+        ${aiBusy ? html`<div class="working mt-3"><div class="spinner"></div><span class="small muted">Reading your stats calmly…</span></div>` : ''}
+        ${aiErr ? html`<div class="mt-3">${aiErrorHTML(aiErr)}</div>` : ''}
+        ${aiBrief ? html`
+          <p class="mt-3" style="line-height:1.58">${aiBrief.brief}</p>
+          ${aiBrief.observations?.length ? html`<ul class="ai-list">${aiBrief.observations.map((o) => html`<li>${o}</li>`)}</ul>` : ''}
+          ${aiBrief.nextStep ? html`<p class="ai-quote">Next step: ${aiBrief.nextStep}</p>` : ''}
+        ` : ''}
+      </section>
 
       <section class="stats" aria-label="Totals">
         <div class="stat"><span class="num stat__n">${fmtDur(total)}</span><span class="kicker">Total reading</span></div>
@@ -118,11 +162,23 @@ export function mount(root, _p, ctx) {
         <ul class="hbars">${per.map((x) => html`<li><a href="#/book/${x.b.id}" class="truncate">${x.b.title}</a><div class="bar" style="--p:${(x.s / pmax).toFixed(3)}"><i></i></div><span class="num small">${fmtDur(x.s)}</span></li>`)}</ul></section>` : ''}
 
       <section aria-label="Milestones"><div class="section-head"><span class="kicker">Milestones</span></div>
-        ${ms.done.length ? html`<ul class="list">${ms.done.slice(0, 6).map((m) => html`<li><div class="item">${raw(icon('circle-check', 20))}<div class="grow"><p class="serif" style="font-size:var(--t-lead)">${m.title}</p><p class="small muted">${fmtDate(m.at)}</p></div></div></li>`)}</ul>` : ''}
+        ${ms.done.length ? html`<ul class="list">${ms.done.slice(0, 6).map((m) => html`<li><div class="item medal-pop">${raw(artIcon('trophy-3d', 36))}<div class="grow"><p class="serif" style="font-size:var(--t-lead)">${m.title}</p><p class="small muted">${fmtDate(m.at)}</p></div></div></li>`)}</ul>` : ''}
         ${ms.next.length ? html`<p class="kicker mt-4">Next</p><ul class="list">${ms.next.map((m) => html`<li><div class="item item--dim">${raw(icon('target', 20))}<div class="grow"><p>${m.title}</p><p class="small muted">${m.detail}</p></div></div></li>`)}</ul>` : ''}</section>`);
   }
   render();
   ctx.onData(render, ['sessions', 'studySessions', 'books', 'recalls', 'notes', 'highlights', 'cards', 'voiceNotes']);
   delegate(page, 'click', '[data-month]', (_e, el) => { monthOffset = Math.min(0, monthOffset + Number(el.dataset.month)); render(); });
   delegate(page, 'click', '[data-go-plan]', () => { location.hash = '#/plan'; });
+  delegate(page, 'click', '[data-ai-brief]', async () => {
+    if (!lastSummary || aiBusy) return;
+    aiBusy = true; aiErr = null; render();
+    try {
+      aiBrief = await ai.readingIntelligence({ summary: lastSummary, books: lastBooks, recentEntries: lastRecent });
+    } catch (e) {
+      aiErr = e;
+    } finally {
+      aiBusy = false;
+      render();
+    }
+  });
 }

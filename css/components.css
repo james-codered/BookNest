@@ -360,3 +360,157 @@ button.item:active, a.item:active { background: color-mix(in srgb, var(--surface
 .voice-player__btn[data-playing="1"] svg:last-child { display: block; }
 .voice-player__seek { flex: 1; min-width: 60px; accent-color: var(--gold); height: 3px; cursor: pointer; }
 .voice-player__time { flex: none; font-size: var(--t-micro); color: var(--text-2); }
+
+/* ---------- BookNest 2.0: Living dimensional assets & purposeful micro-motion ---------- */
+.art-icon { display: inline-block; flex: none; overflow: visible; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.28)); }
+:root[data-theme="light"] .art-icon { filter: drop-shadow(0 5px 12px rgba(40, 28, 12, 0.14)); }
+.empty__art { margin-bottom: var(--s2); }
+
+/* Refined duotone active tab mark */
+.tab-icon .tab-fill { fill: transparent; stroke: none; transition: fill var(--dur-2) var(--ease); }
+.tab[aria-current="page"] .tab-icon .tab-fill { fill: color-mix(in srgb, var(--gold) 22%, transparent); }
+.tab[aria-current="page"] .tab-icon { transform: translateY(-1px); }
+.tab .tab-icon { transition: transform var(--dur-2) var(--ease); }
+
+/* Tactile book hover lift & subtle page pulse */
+.logo-mark { flex: none; transition: transform var(--dur-2) var(--ease); }
+.brand:active .logo-mark, .logo-mark:hover { transform: scale(1.04) translateY(-1px); }
+.boot-book { animation: boot-breathe 2.2s ease-in-out infinite; transform-origin: center; }
+@keyframes boot-breathe {
+  0%, 100% { transform: scale(1) translateY(0); opacity: 0.94; }
+  50% { transform: scale(1.04) translateY(-3px); opacity: 1; }
+}
+
+/* Sculpted brass bell pendulum ringing (triggered on alert, preview, or tap) */
+.bell-body { transform-origin: 32px 11px; }
+.bell-clapper { transform-origin: 32px 16px; }
+.bell-wave { opacity: 0; transition: opacity 0.25s ease; }
+.is-ringing .bell-body { animation: bell-swing 1.25s cubic-bezier(.36,.07,.19,.97) both; }
+.is-ringing .bell-clapper { animation: bell-clap 1.25s cubic-bezier(.36,.07,.19,.97) both; }
+.is-ringing .bell-wave { animation: bell-pulse 1.25s ease both; }
+@keyframes bell-swing {
+  0%, 100% { transform: rotate(0deg); }
+  12% { transform: rotate(14deg); }
+  26% { transform: rotate(-12deg); }
+  40% { transform: rotate(9deg); }
+  55% { transform: rotate(-7deg); }
+  70% { transform: rotate(4deg); }
+  84% { transform: rotate(-2deg); }
+}
+@keyframes bell-clap {
+  0%, 100% { transform: translateX(0); }
+  14% { transform: translateX(-2.5px); }
+  28% { transform: translateX(2.5px); }
+  42% { transform: translateX(-1.8px); }
+  58% { transform: translateX(1.4px); }
+  72% { transform: translateX(-0.8px); }
+}
+@keyframes bell-pulse {
+  0%, 100% { opacity: 0; }
+  20%, 60% { opacity: 0.95; }
+}
+
+/* Subtle warm flame breath on streak emblem */
+.flame-tongue { transform-origin: 32px 48px; }
+.art-icon--flame-3d .flame-tongue { animation: flame-sway 4.2s ease-in-out infinite; }
+@keyframes flame-sway {
+  0%, 100% { transform: scaleY(1) rotate(0deg); }
+  35% { transform: scaleY(1.03) rotate(1.2deg); }
+  70% { transform: scaleY(0.98) rotate(-1.1deg); }
+}
+
+/* Medal / milestone pop */
+.medal-pop { animation: medal-pop 0.52s cubic-bezier(.22,1,.36,1) both; }
+@keyframes medal-pop {
+  0% { opacity: 0; transform: scale(0.84) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Subtle tactile hover/press on covers */
+.cover { transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease); }
+@media (hover: hover) {
+  a:hover > .cover, button:hover > .cover { transform: translateY(-2px); }
+}
+a:active > .cover, button:active > .cover { transform: scale(0.985); }
+
+/* Smooth progress bar fill animation */
+.bar > i { transition: transform 0.65s cubic-bezier(.22,1,.36,1); }
+
+/* ---------- Editorial AI cards & sheets ---------- */
+.ai-card {
+  position: relative;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--gold) 8%, var(--surface)) 0%, var(--surface) 62%);
+  border: 1px solid color-mix(in srgb, var(--gold) 28%, var(--line-strong));
+  border-radius: var(--r-lg);
+  padding: var(--s4) var(--s5);
+  box-shadow: 0 10px 28px -18px rgba(0, 0, 0, 0.5);
+}
+.ai-card__head { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+.ai-card__title { font-family: var(--font-serif); font-size: 1.15rem; font-weight: 400; color: var(--text); margin: 0; }
+.ai-card__sub { color: var(--text-2); font-size: var(--t-small); line-height: 1.5; margin: 0; }
+.ai-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--gold);
+}
+.ai-score {
+  display: inline-flex; align-items: baseline; gap: 2px;
+  font-family: var(--font-serif); font-size: 1.55rem; color: var(--gold);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.ai-score small { font-size: 0.85rem; color: var(--text-3); font-family: var(--font-sans); }
+.ai-list { display: grid; gap: 7px; margin: 8px 0 0; padding-left: 16px; color: var(--text); font-size: var(--t-small); line-height: 1.48; }
+.ai-list li::marker { color: var(--gold); }
+.ai-quote {
+  margin: var(--s3) 0; padding: 10px 14px;
+  border-left: 2px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 6%, var(--bg-sunk));
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  font-family: var(--font-serif); font-style: italic; font-size: 0.96rem; line-height: 1.5; color: var(--text);
+}
+.ai-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: var(--s3); }
+.ai-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong); background: var(--bg-sunk);
+  color: var(--text-2); font-size: var(--t-micro); font-weight: 500;
+  transition: border-color var(--dur-1), color var(--dur-1), background var(--dur-1);
+}
+.ai-chip:hover, .ai-chip:active { border-color: var(--gold); color: var(--text); background: var(--surface-2); }
+.ai-concept {
+  border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; background: var(--bg-sunk);
+}
+.ai-concept h4 { font-family: var(--font-serif); font-size: 1rem; font-weight: 500; color: var(--gold); margin: 0 0 4px; }
+.ai-concept p { margin: 0; font-size: var(--t-small); color: var(--text-2); line-height: 1.45; }
+.ai-concept__links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ai-concept__links span { font-size: 11px; color: var(--text-2); border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 7px; background: var(--surface); }
+
+/* ---------- Notification Onboarding & Google Calendar review card ---------- */
+.notif-onboard {
+  position: relative;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--gold) 10%, var(--surface)) 0%, var(--surface) 70%);
+  border: 1px solid color-mix(in srgb, var(--gold) 36%, var(--line-strong));
+  border-radius: var(--r-lg);
+  padding: var(--s4) var(--s5);
+}
+.notif-onboard__top { display: flex; align-items: flex-start; gap: var(--s3); }
+.notif-onboard__body { flex: 1; min-width: 0; }
+.notif-onboard h3 { font-family: var(--font-serif); font-size: 1.12rem; font-weight: 400; margin: 0 0 4px; }
+.notif-onboard p { margin: 0; color: var(--text-2); font-size: var(--t-small); line-height: 1.5; }
+.gcal-card {
+  border: 1px solid var(--line-strong);
+  background: var(--bg-sunk);
+  border-radius: var(--r-md);
+  padding: var(--s3) var(--s4);
+}
+.gcal-card__grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: var(--t-small); margin-top: var(--s2); }
+.gcal-card__grid dt { color: var(--text-3); }
+.gcal-card__grid dd { color: var(--text); margin: 0; font-weight: 500; }
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .boot-book, .art-icon--flame-3d .flame-tongue, .is-ringing .bell-body, .is-ringing .bell-clapper, .is-ringing .bell-wave, .medal-pop {
+    animation: none !important;
+  }
+  .bar > i, .cover, .logo-mark, .tab .tab-icon { transition: none !important; }
+}

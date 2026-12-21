@@ -2,7 +2,7 @@
    with highlights from EPUBs merged into the feed. Drafts autosave and survive refreshes. */
 
 import { html, raw, $, $$, delegate, setHTML, fmtDate, relDay, excerpt, debounce, dayKey, plural } from '../util.js';
-import { icon } from '../icons.js';
+import { icon, artIcon } from '../icons.js';
 import * as store from '../store.js';
 import { openSheet, toast, undoToast, emptyState, bindAutoGrow } from '../ui.js';
 import { bookOptions, voicePlayerHTML } from '../widgets.js';
@@ -228,9 +228,21 @@ export async function mount(root, [tab], ctx) {
     setHTML(body, html`
       ${due.length ? html`<section class="reviewcta"><p class="serif" style="font-size:var(--t-lead)">${due.length} ${due.length === 1 ? 'question is' : 'questions are'} ready to review.</p><button type="button" class="btn btn--primary mt-3" data-review>${raw(icon('repeat', 18))}Start review</button></section>` : ''}
       ${awaiting.length ? html`<section><div class="section-head"><span class="kicker">Awaiting recall</span></div><ul class="list">${awaiting.slice(0, 5).map((s) => html`<li><button type="button" class="item" data-recall-session="${s.id}" data-skind="${s.kind}"><div class="grow"><p class="serif" style="font-size:var(--t-lead)">${store.bookTitle(s.bookId) || 'Reading session'}</p><p class="small muted">${relDay(s.endedAt)} · ${Math.max(1, Math.round(s.seconds / 60))} min${s.pages.length ? ` · ${plural(s.pages.length, 'page')} (p. ${pageRanges(s.pages)})` : ''}</p></div>${raw(icon('chevron-right', 18))}</button></li>`)}</ul></section>` : ''}
+      <section class="ai-card mb-4">
+        <div class="row row--between" style="gap:12px;align-items:center;flex-wrap:wrap">
+          <div class="row" style="gap:12px;align-items:center;min-width:200px;flex:1">
+            ${raw(artIcon('studio-3d', 42))}
+            <div>
+              <span class="ai-badge">${raw(icon('sparkles', 11))} Knowledge Studio</span>
+              <p class="small muted">Turn your highlights, notes, and recalls into flashcards, summaries, or concept maps.</p>
+            </div>
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm" data-open-kstudio>Open Studio</button>
+        </div>
+      </section>
       <section><div class="section-head"><span class="kicker">Your questions</span><button type="button" class="textbtn" data-newcard style="order:3">${raw(icon('plus', 14))} New</button></div>
         ${cards.length ? html`<ul class="list">${cards.map((c) => html`<li><button type="button" class="item" data-editcard="${c.id}"><div class="grow"><p class="serif clamp-2" style="font-size:var(--t-lead)">${c.q}</p><p class="small muted">${store.bookTitle(c.bookId) ? store.bookTitle(c.bookId) + ' · ' : ''}${!c.dueOn || c.dueOn <= dayKey() ? 'Due' : 'Next ' + c.dueOn}</p></div></button></li>`)}</ul>`
-          : emptyState({ art: 'cards', title: 'No questions yet', text: 'After a session, add a question you’d like to be able to answer next week. You write both sides, nothing is generated.', cta: 'Write a question', ctaAttr: 'data-newcard' })}</section>
+          : emptyState({ art: 'cards', title: 'No questions yet', text: 'After a session, write a question yourself or generate review cards from your notes in Knowledge Studio.', cta: 'Write a question', ctaAttr: 'data-newcard' })}</section>
       <section><div class="section-head"><span class="kicker">What you remembered</span><button type="button" class="textbtn" data-newrecall style="order:3">${raw(icon('plus', 14))} Add</button></div>
         ${memoryItems.length ? html`<ul class="feed">${memoryItems.slice(0, 30).map((it) => {
           const bid = it.r?.bookId ?? it.v?.bookId ?? null;
@@ -268,6 +280,7 @@ export async function mount(root, [tab], ctx) {
 
   delegate(root, 'click', '[data-seg]', (_e, el) => { seg = el.dataset.seg; history.replaceState(null, '', seg === 'recall' ? '#/journal/recall' : seg === 'sessions' ? '#/journal/sessions' : '#/journal'); render(); });
   delegate(root, 'click', '[data-new]', () => openEntryEditor({ bookId: bookFilter || null }));
+  delegate(root, 'click', '[data-open-kstudio]', async () => { const m = await import('./ai-studio.js'); m.openKnowledgeStudio({ bookId: bookFilter || null }); });
   delegate(root, 'click', '[data-edit]', (_e, el) => openEntryEditor({ entry: store.S.notes.get(el.dataset.edit) }));
   delegate(root, 'click', '[data-kind]', (_e, el) => { kind = el.dataset.kind; renderEntries(); });
   delegate(root, 'click', '[data-clear]', () => { q = ''; renderEntries(); });

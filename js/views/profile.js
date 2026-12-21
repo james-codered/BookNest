@@ -1,7 +1,7 @@
 /* Profile & settings. Plain about what is stored where, and honest about what a local web app can't do. */
 
 import { html, raw, esc, $, $$, delegate, setHTML, bytes, fmtDate, downloadBlob, pickFile, dayKey } from '../util.js';
-import { icon, logoMark } from '../icons.js';
+import { icon, logoMark, artIcon } from '../icons.js';
 import { getSettings, setSettings, resetSettings } from '../settings.js';
 import * as store from '../store.js';
 import * as backup from '../backup.js';
@@ -59,8 +59,8 @@ export async function mount(root, _p, ctx) {
       <section><div class="section-head"><span class="kicker">Study reminders</span></div>
         <div class="card stack">
           <div class="row row--between" style="gap:12px;align-items:flex-start">
-            <div class="row" style="gap:10px;align-items:flex-start">
-              ${raw(icon('bell', 18))}
+            <div class="row" style="gap:12px;align-items:center">
+              ${raw(artIcon('bell-3d', 38))}
               <div>
                 <strong>${remSummary.label}</strong>
                 <p class="small muted mt-1">${remSummary.detail}</p>
@@ -70,7 +70,8 @@ export async function mount(root, _p, ctx) {
           <div class="rem-actions">
             <button type="button" class="btn btn--primary btn--sm" data-reminders>${s.reminders.enabled ? 'Manage reminders' : 'Set up reminders'}</button>
             ${s.reminders.enabled && remPausedOrSnoozed ? html`<button type="button" class="btn btn--secondary btn--sm" data-reminders-resume>Resume now</button>` : ''}
-            <button type="button" class="btn btn--secondary btn--sm" data-ics>${raw(icon('calendar', 16))}Calendar alarm (.ics)</button>
+            <a class="btn btn--secondary btn--sm" href="${reminders.buildGoogleCalendarUrl().url}" target="_blank" rel="noopener noreferrer">${raw(icon('external-link', 15))}Google Calendar</a>
+            <button type="button" class="btn btn--secondary btn--sm" data-ics>${raw(icon('calendar', 15))}.ics file</button>
           </div>
         </div></section>
 

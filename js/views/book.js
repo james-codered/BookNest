@@ -128,6 +128,8 @@ export function mount(root, [id], ctx) {
         })()}
         <div class="row mt-3" style="gap:10px;flex-wrap:wrap">
           <button type="button" class="btn btn--secondary btn--sm" data-recall>${raw(icon('lightbulb', 16))}Recall something now</button>
+          <button type="button" class="btn btn--secondary btn--sm" data-ask-book>${raw(icon('sparkles', 16))}Ask your book</button>
+          <button type="button" class="btn btn--secondary btn--sm" data-kstudio>${raw(icon('layers', 16))}Knowledge Studio</button>
         </div>
       </section>
 
@@ -157,6 +159,8 @@ export function mount(root, [id], ctx) {
   delegate(page, 'click', '[data-progress]', () => openProgressSheet(book()));
   delegate(page, 'click', '[data-plan]', async () => { const m = await import('./plan.js'); m.openPlanForm({ bookId: id }); });
   delegate(page, 'click', '[data-recall]', async () => { const m = await import('./recall.js'); m.openRecallForm({ bookId: id }); });
+  delegate(page, 'click', '[data-ask-book]', async () => { const m = await import('./ai-studio.js'); m.openAskBook({ bookId: id }); });
+  delegate(page, 'click', '[data-kstudio]', async () => { const m = await import('./ai-studio.js'); m.openKnowledgeStudio({ bookId: id }); });
   delegate(page, 'click', '[data-editrecall]', async (_e, el) => { const r = store.S.recalls.get(el.dataset.editrecall); if (r) (await import('./recall.js')).openRecallForm({ recall: r, bookId: id }); });
   delegate(page, 'click', '[data-editvoice]', async (_e, el) => { const v = store.S.voiceNotes.get(el.dataset.editvoice); if (v) (await import('./recall.js')).openRecallForm({ voiceNote: v, bookId: id }); });
   delegate(page, 'click', '[data-delvoice]', async (_e, el) => {

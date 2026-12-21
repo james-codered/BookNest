@@ -3,11 +3,20 @@
 
 import { createBus } from './util.js';
 
+export const SIGNATURE_SOUND = Object.freeze({
+  id: 'booknest-signature',
+  name: 'BookNest Signature',
+  desc: 'Original warm celesta & brass motif (~4s)',
+  durationSec: 4.2,
+});
+
 export const MELODIES = Object.freeze([
   { id: 'kalimba', name: 'Warm Kalimba', desc: 'Soft wooden pentatonic notes (~10s)', durationSec: 10 },
   { id: 'bell', name: 'Morning Bell', desc: 'Gentle airy acoustic chimes (~10s)', durationSec: 10 },
   { id: 'harp', name: 'Quiet Harp', desc: 'Rolling warm plucked chords (~10s)', durationSec: 10 },
 ]);
+
+export const SOUND_OPTIONS = Object.freeze([SIGNATURE_SOUND, ...MELODIES]);
 
 export const chimeBus = createBus(); // 'change' -> { playing, id }
 
@@ -202,8 +211,89 @@ function scheduleHarp(ctx, dest, baseTime, nodes) {
   return 10.2;
 }
 
-/** Play one of the 3 built-in ~10s reminder melodies. */
-export async function playMelody(id = 'kalimba', { onEnd = null, onBlocked = null } = {}) {
+function scheduleSignature(ctx, dest, baseTime, nodes) {
+  /* Original BookNest 2.0 signature sonic logo (~4.2s):
+     Clear D-major-9 ascending call (D5 -> A5 -> F#5 -> E6), soft warm brass-pad bed,
+     then crisp double-bell confirmation resolve (A5 -> D6). Tuned for clarity on phone speakers. */
+  const presence = ctx.createBiquadFilter();
+  presence.type = 'peaking';
+  presence.frequency.setValueAtTime(2100, baseTime);
+  presence.Q.setValueAtTime(1.1, baseTime);
+  presence.gain.setValueAtTime(3.2, baseTime);
+
+  const highCut = ctx.createBiquadFilter();
+  highCut.type = 'lowpass';
+  highCut.frequency.setValueAtTime(4800, baseTime);
+
+  presence.connect(highCut);
+  highCut.connect(dest);
+  nodes.push(presence, highCut);
+
+  // Subtle warm chord pad bed (D4 + A4 + F#5) giving the signature a calm luxury floor
+  const padFreqs = [293.66, 440.00, 739.99];
+  for (const freq of padFreqs) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(freq, baseTime);
+    o.connect(g);
+    g.connect(presence);
+    g.gain.setValueAtTime(0.0001, baseTime);
+    g.gain.linearRampToValueAtTime(0.085, baseTime + 0.22);
+    g.gain.exponentialRampToValueAtTime(0.045, baseTime + 2.2);
+    g.gain.exponentialRampToValueAtTime(0.0001, baseTime + 3.85);
+    o.start(baseTime);
+    o.stop(baseTime + 3.95);
+    nodes.push(o, g);
+  }
+
+  // Distinctive melodic motif (celesta-kalimba attack + crystalline overtone)
+  const motif = [
+    [587.33, 0.00, 0.95, 0.34], // D5 — warm opening anchor
+    [880.00, 0.24, 1.05, 0.36], // A5 — confident fifth leap
+    [739.99, 0.56, 0.85, 0.28], // F#5 — luminous major third
+    [1174.66, 0.86, 1.45, 0.38], // D6 — signature peak
+    [987.77, 1.48, 0.82, 0.25], // B5 — gentle turn
+    [1318.51, 1.80, 1.15, 0.26], // E6 — sunlit ninth
+    // Second memorable echo bar
+    [880.00, 2.48, 0.85, 0.32], // A5
+    [1174.66, 2.74, 1.55, 0.40], // D6 — warm resolute chime
+  ];
+
+  for (const [freq, off, dur, amp] of motif) {
+    const start = baseTime + off;
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    const g = ctx.createGain();
+    const g2 = ctx.createGain();
+
+    o1.type = 'sine';
+    o1.frequency.setValueAtTime(freq, start);
+    o2.type = 'triangle';
+    o2.frequency.setValueAtTime(freq * 2, start);
+    g2.gain.setValueAtTime(0.20, start);
+
+    o1.connect(g);
+    o2.connect(g2);
+    g2.connect(g);
+    g.connect(presence);
+
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(amp, start + 0.012);
+    g.gain.exponentialRampToValueAtTime(amp * 0.38, start + Math.min(0.18, dur * 0.35));
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+    o1.start(start);
+    o2.start(start);
+    o1.stop(start + dur + 0.06);
+    o2.stop(start + dur + 0.06);
+    nodes.push(o1, o2, g, g2);
+  }
+  return 4.25;
+}
+
+/** Play the original BookNest Signature reminder sound or one of the ~10s gentle melodies. */
+export async function playMelody(id = 'booknest-signature', { onEnd = null, onBlocked = null } = {}) {
   stopMelody();
   const ctx = getAudioContext();
   if (!ctx) return { ok: false, reason: 'unsupported' };
@@ -217,15 +307,24 @@ export async function playMelody(id = 'kalimba', { onEnd = null, onBlocked = nul
     return { ok: false, reason: 'blocked' };
   }
 
-  const chosen = MELODIES.some((m) => m.id === id) ? id : 'kalimba';
+  const chosen = SOUND_OPTIONS.some((m) => m.id === id) ? id : 'booknest-signature';
   const masterGain = ctx.createGain();
-  masterGain.gain.setValueAtTime(0.24, ctx.currentTime);
-  masterGain.connect(ctx.destination);
+  masterGain.gain.setValueAtTime(chosen === 'booknest-signature' ? 0.34 : 0.24, ctx.currentTime);
+  if (typeof ctx.createDynamicsCompressor === 'function') {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-16, ctx.currentTime);
+    comp.ratio.setValueAtTime(4, ctx.currentTime);
+    masterGain.connect(comp);
+    comp.connect(ctx.destination);
+  } else {
+    masterGain.connect(ctx.destination);
+  }
 
   const nodes = [];
   const baseTime = ctx.currentTime + 0.04;
-  let durSec = 10.0;
-  if (chosen === 'bell') durSec = scheduleBell(ctx, masterGain, baseTime, nodes);
+  let durSec = 4.25;
+  if (chosen === 'booknest-signature') durSec = scheduleSignature(ctx, masterGain, baseTime, nodes);
+  else if (chosen === 'bell') durSec = scheduleBell(ctx, masterGain, baseTime, nodes);
   else if (chosen === 'harp') durSec = scheduleHarp(ctx, masterGain, baseTime, nodes);
   else durSec = scheduleKalimba(ctx, masterGain, baseTime, nodes);
 
@@ -250,4 +349,44 @@ export async function playMelody(id = 'kalimba', { onEnd = null, onBlocked = nul
   activePlay = entry;
   emitState();
   return { ok: true, id: chosen, durationMs: Math.round(durSec * 1000), stop: stopMelody };
+}
+
+/** Play the BookNest Signature sound directly. */
+export function playSignature(opts) {
+  return playMelody('booknest-signature', opts);
+}
+
+/** Short tactile two-note confirmation chime (~0.45s) for saved sessions, reflections, or milestones. */
+export async function playSuccessChime() {
+  const ctx = getAudioContext();
+  if (!ctx) return { ok: false, reason: 'unsupported' };
+  try {
+    if (ctx.state === 'suspended') await ctx.resume();
+  } catch { /* ignore */ }
+  if (ctx.state !== 'running') return { ok: false, reason: 'blocked' };
+
+  const base = ctx.currentTime + 0.02;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.18, base);
+  master.connect(ctx.destination);
+
+  const notes = [
+    [587.33, 0.00, 0.24], // D5
+    [880.00, 0.09, 0.36], // A5
+  ];
+  for (const [freq, off, dur] of notes) {
+    const start = base + off;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq, start);
+    o.connect(g);
+    g.connect(master);
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(0.32, start + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    o.start(start);
+    o.stop(start + dur + 0.04);
+  }
+  return { ok: true };
 }

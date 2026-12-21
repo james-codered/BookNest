@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as webpush from 'web-push';
+import { GoogleGenAI } from '@google/genai';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -371,8 +372,452 @@ async function deliverPush(rec, payload) {
   }
 }
 
+/* ---------- Gemini AI proxy helpers (strictly server-side) ---------- */
+const AI_MODEL = 'gemini-helium';
+let cachedAiClient = null;
+let cachedAiKey = null;
+
+function readGeminiApiKey() {
+  const raw = (process.env.GEMINI_API_KEY || '').trim();
+  if (!raw) return '';
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
+}
+
+function getAiClient() {
+  const key = readGeminiApiKey();
+  if (!key) return null;
+  if (cachedAiClient && cachedAiKey === key) return cachedAiClient;
+  cachedAiKey = key;
+  cachedAiClient = new GoogleGenAI({
+    apiKey: key,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  return cachedAiClient;
+}
+
+function clampStr(val, max = 1000) {
+  if (typeof val !== 'string') return '';
+  return val.replace(/\0/g, '').trim().slice(0, max);
+}
+
+function clampArray(arr, maxItems = 20, mapper = (x) => x) {
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(0, maxItems).map(mapper).filter(Boolean);
+}
+
+function parseJsonResponse(text) {
+  const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  return JSON.parse(cleaned);
+}
+
+function sanitizeAiLogText(val, max = 260) {
+  return String(val || '')
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+    .replace(/((?:api[_-]?key|token|secret|authorization)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+function parseUpstreamError(err) {
+  let parsed = null;
+  if (err?.body && typeof err.body === 'object') parsed = err.body;
+  else if (typeof err?.body === 'string') {
+    try { parsed = JSON.parse(err.body); } catch { parsed = null; }
+  }
+  const first = Array.isArray(parsed) ? parsed[0] : parsed;
+  const eObj = first?.error || (first && (first.message || first.status || first.code) ? first : null) || null;
+  const details = Array.isArray(eObj?.details) ? eObj.details : [];
+  const reasons = details.map((d) => d?.reason).filter((r) => typeof r === 'string' && r.trim());
+  const httpStatus = Number(err?.status || err?.statusCode || eObj?.code) || 0;
+  const googleStatus = typeof eObj?.status === 'string' ? eObj.status : '';
+  const message = sanitizeAiLogText(eObj?.message || err?.message || err);
+  return { httpStatus, googleStatus, reasons, message };
+}
+
+function mapAiError(err) {
+  const info = parseUpstreamError(err);
+  const combined = `${info.googleStatus} ${info.reasons.join(' ')} ${info.message}`;
+  if (info.httpStatus === 429 || /rate|quota|exhausted|RESOURCE_EXHAUSTED/i.test(combined)) {
+    return { status: 429, code: 'rate_limited', error: 'AI usage limit reached for now. Please try again shortly.' };
+  }
+  if (/API_KEY_INVALID|api[_ ]?key not valid/i.test(combined) || info.httpStatus === 401) {
+    return { status: 502, code: 'upstream_auth', error: 'The AI service rejected the configured server credentials. Check that a valid server-side GEMINI_API_KEY is set and active.' };
+  }
+  if (info.httpStatus === 403 || /PERMISSION_DENIED|API_KEY_[A-Z_]*BLOCKED|unauth|permission/i.test(combined)) {
+    return { status: 502, code: 'upstream_auth', error: 'The AI service denied access for the configured server key. Check API restrictions and project permissions for the Gemini API.' };
+  }
+  if (info.httpStatus === 404 || /NOT_FOUND/i.test(combined)) {
+    return { status: 502, code: 'upstream_error', error: 'The requested AI model or endpoint is unavailable for this server key.' };
+  }
+  if (info.httpStatus === 400 || /safety|blocked|INVALID_ARGUMENT/i.test(combined)) {
+    return { status: 400, code: 'invalid_request', error: 'That prompt could not be processed. Try shortening or rephrasing it.' };
+  }
+  return { status: 502, code: 'upstream_error', error: 'The AI service is temporarily unavailable. Please try again.' };
+}
+
+async function runAiJson({ systemInstruction, prompt, schema }) {
+  const ai = getAiClient();
+  if (!ai) {
+    const err = new Error('AI features are not configured on this server yet.');
+    err.localStatus = 503;
+    err.localCode = 'ai_not_configured';
+    throw err;
+  }
+  const interaction = await ai.interactions.create({
+    model: AI_MODEL,
+    input: prompt,
+    system_instruction: systemInstruction,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema,
+    },
+    generation_config: {
+      thinking_level: 'low',
+    },
+    store: false,
+  });
+  const raw = interaction?.output_text || '';
+  if (!raw) throw new Error('Empty AI response');
+  return parseJsonResponse(raw);
+}
+
+function sendAiError(res, err) {
+  if (err?.localStatus === 503) {
+    return res.status(503).json({
+      code: 'ai_not_configured',
+      error: 'AI features require a server-side GEMINI_API_KEY configured in your environment.',
+    });
+  }
+  const info = parseUpstreamError(err);
+  const tag = [info.httpStatus || err?.code || '', info.googleStatus, info.reasons.join(',')].filter(Boolean).join(' ');
+  console.warn('[ai] request failed:', tag, info.message);
+  const mapped = mapAiError(err);
+  return res.status(mapped.status).json({ code: mapped.code, error: mapped.error });
+}
+
 /* ---------- Express API routes ---------- */
+app.use('/api/ai', express.json({ limit: '96kb' }));
 app.use(express.json({ limit: '16kb' }));
+
+app.get('/api/ai/status', (req, res) => {
+  if (!enforceRateLimit(res, [['ai-status-ip', req.ip || 'unknown', 60, 60_000]])) return;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    configured: Boolean(readGeminiApiKey()),
+    model: AI_MODEL,
+  });
+});
+
+app.post('/api/ai/understand-check', async (req, res) => {
+  if (!enforceRateLimit(res, [['ai-uc-ip', req.ip || 'unknown', 18, 60_000]])) return;
+  const bookTitle = clampStr(req.body?.bookTitle, 180) || 'this book';
+  const author = clampStr(req.body?.author, 140);
+  const pages = clampStr(req.body?.pages, 80);
+  const userSummary = clampStr(req.body?.userSummary, 3500);
+  const passage = clampStr(req.body?.passage, 6000);
+  if (userSummary.length < 10) {
+    return res.status(400).json({ error: 'Write at least a sentence or two before checking understanding.' });
+  }
+  const hasPassage = passage.length >= 25;
+  const systemInstruction = [
+    'You are BookNest’s calm, thoughtful reading mentor helping a student check their own recall.',
+    'Evaluate honestly without fluff, guilt, or exaggerated praise.',
+    hasPassage
+      ? 'Ground your assessment tightly in the provided excerpt. Note where the reader is accurate and any key idea from the excerpt they missed or distorted.'
+      : 'No verbatim excerpt was provided. Evaluate the clarity, coherence, and depth of the reader’s summary without inventing exact quotes from the book. Explicitly note in groundNote that this review reflects the reader’s own summary alone.',
+    'Keep every field concise, concrete, and genuinely helpful for learning.',
+  ].join(' ');
+
+  const prompt = [
+    `Book: ${bookTitle}${author ? ` by ${author}` : ''}${pages ? ` (${pages})` : ''}`,
+    hasPassage ? `Reference excerpt:\n"""\n${passage}\n"""` : 'Reference excerpt: (none provided)',
+    `Reader’s recall summary:\n"""\n${userSummary}\n"""`,
+  ].join('\n\n');
+
+  const schema = {
+    type: 'object',
+    properties: {
+      verdict: { type: 'string', description: 'One short label: Clear grasp, Mostly clear, Partial recall, or Needs a reread' },
+      score: { type: 'integer', minimum: 1, maximum: 10, description: 'Honest integer from 1 to 10' },
+      groundNote: { type: 'string', description: 'One sentence noting whether this check used the excerpt or only the summary' },
+      strengths: { type: 'array', items: { type: 'string' }, description: '1 to 3 specific things the reader explained well' },
+      gaps: { type: 'array', items: { type: 'string' }, description: '1 to 3 specific ideas to clarify or revisit' },
+      refinement: { type: 'string', description: 'One crisp improved 1-2 sentence takeaway' },
+      suggestedCard: {
+        type: 'object',
+        properties: {
+          q: { type: 'string', description: 'A sharp recall question to review later' },
+          a: { type: 'string', description: 'Concise answer (1-2 sentences)' },
+        },
+        required: ['q', 'a'],
+      },
+    },
+    required: ['verdict', 'score', 'groundNote', 'strengths', 'gaps', 'refinement', 'suggestedCard'],
+  };
+
+  try {
+    const data = await runAiJson({ systemInstruction, prompt, schema });
+    res.json({
+      verdict: clampStr(data?.verdict, 60) || 'Partial recall',
+      score: Math.max(1, Math.min(10, Math.round(Number(data?.score) || 5))),
+      groundNote: clampStr(data?.groundNote, 240),
+      strengths: clampArray(data?.strengths, 4, (s) => clampStr(s, 220)),
+      gaps: clampArray(data?.gaps, 4, (s) => clampStr(s, 220)),
+      refinement: clampStr(data?.refinement, 420),
+      suggestedCard: data?.suggestedCard?.q && data?.suggestedCard?.a
+        ? { q: clampStr(data.suggestedCard.q, 240), a: clampStr(data.suggestedCard.a, 420) }
+        : null,
+    });
+  } catch (err) {
+    sendAiError(res, err);
+  }
+});
+
+app.post('/api/ai/ask-book', async (req, res) => {
+  if (!enforceRateLimit(res, [['ai-ask-ip', req.ip || 'unknown', 20, 60_000]])) return;
+  const bookTitle = clampStr(req.body?.bookTitle, 180) || 'this book';
+  const author = clampStr(req.body?.author, 140);
+  const locator = clampStr(req.body?.locator, 120);
+  const excerpt = clampStr(req.body?.excerpt, 8000);
+  const question = clampStr(req.body?.question, 800);
+  const notes = clampArray(req.body?.notes, 10, (n) => clampStr(n, 400));
+
+  if (question.length < 3) {
+    return res.status(400).json({ error: 'Ask a short question about this page or book.' });
+  }
+  const hasExcerpt = excerpt.length >= 20;
+  const systemInstruction = [
+    'You are BookNest’s grounded reading companion.',
+    'Answer the reader’s question clearly, warmly, and concisely (no markdown clutter, plain paragraphs or short bullet lines).',
+    'Prioritize the provided excerpt and reader notes above everything else.',
+    'If the excerpt does not contain the answer, say so plainly first in `sourceStatus`, then offer careful general context in `answer` without pretending it came from this exact page.',
+    'Never invent page numbers or fabricated quotations.',
+  ].join(' ');
+
+  const prompt = [
+    `Book: ${bookTitle}${author ? ` by ${author}` : ''}${locator ? ` · ${locator}` : ''}`,
+    hasExcerpt ? `Current page/chapter excerpt:\n"""\n${excerpt}\n"""` : 'Current page/chapter excerpt: (not available)',
+    notes.length ? `Reader’s saved highlights/notes:\n${notes.map((n, i) => `${i + 1}. ${n}`).join('\n')}` : '',
+    `Question: ${question}`,
+  ].filter(Boolean).join('\n\n');
+
+  const schema = {
+    type: 'object',
+    properties: {
+      sourceStatus: { type: 'string', description: 'Short label: Grounded in excerpt, Grounded in your notes, or Partial / broader context' },
+      answer: { type: 'string', description: 'Clear, direct answer in 2-5 short sentences' },
+      evidenceQuote: { type: 'string', description: 'Short exact phrase from the provided excerpt if clearly relevant, else empty string' },
+      followUps: { type: 'array', items: { type: 'string' }, description: '2 short natural follow-up questions' },
+    },
+    required: ['sourceStatus', 'answer', 'evidenceQuote', 'followUps'],
+  };
+
+  try {
+    const data = await runAiJson({ systemInstruction, prompt, schema });
+    res.json({
+      sourceStatus: clampStr(data?.sourceStatus, 80) || 'Grounded in excerpt',
+      answer: clampStr(data?.answer, 2000),
+      evidenceQuote: clampStr(data?.evidenceQuote, 360),
+      followUps: clampArray(data?.followUps, 3, (s) => clampStr(s, 140)),
+    });
+  } catch (err) {
+    sendAiError(res, err);
+  }
+});
+
+app.post('/api/ai/knowledge-studio', async (req, res) => {
+  if (!enforceRateLimit(res, [['ai-ks-ip', req.ip || 'unknown', 15, 60_000]])) return;
+  const allowedModes = new Set(['flashcards', 'summary', 'takeaways', 'concept_map']);
+  const mode = allowedModes.has(req.body?.mode) ? req.body.mode : 'flashcards';
+  const bookTitle = clampStr(req.body?.bookTitle, 180) || 'this book';
+  const author = clampStr(req.body?.author, 140);
+  const sourceText = clampStr(req.body?.sourceText, 8000);
+  const notes = clampArray(req.body?.notes, 20, (n) => clampStr(n, 500));
+  const recalls = clampArray(req.body?.recalls, 12, (r) => clampStr(r, 600));
+
+  const combinedLen = sourceText.length + notes.join(' ').length + recalls.join(' ').length;
+  if (combinedLen < 30) {
+    return res.status(400).json({ error: 'Add a short excerpt, highlight, note, or recall entry first so Knowledge Studio has real material to work with.' });
+  }
+
+  const material = [
+    sourceText ? `Excerpt / text:\n"""\n${sourceText}\n"""` : '',
+    notes.length ? `Saved highlights & notes:\n${notes.map((n, i) => `${i + 1}. ${n}`).join('\n')}` : '',
+    recalls.length ? `Reader’s recall reflections:\n${recalls.map((r, i) => `${i + 1}. ${r}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n');
+
+  const modePrompt = {
+    flashcards: 'Create 4 to 6 high-utility active-recall flashcards grounded strictly in the provided material. Avoid trivia; focus on concepts, mechanisms, and cause-and-effect.',
+    summary: 'Write a crisp, refined executive summary (3-5 sentences) plus 3 key themes strictly reflecting the provided material.',
+    takeaways: 'Distill 4 to 6 concrete, memorable takeaways that the student can actually apply or remember, strictly grounded in the provided material.',
+    concept_map: 'Organize the core concepts into 3 to 5 clear concept clusters, each with a core concept name, a brief explanation, and 2-3 connected sub-ideas or links strictly derived from the material.',
+  }[mode];
+
+  const systemInstruction = `You are BookNest’s Knowledge Studio editor. Transform the student’s real highlights, notes, recalls, and excerpt from "${bookTitle}"${author ? ` by ${author}` : ''} into crisp, dignified study artifacts. Stay strictly grounded in the supplied material and never invent unsupported details.`;
+
+  const schemas = {
+    flashcards: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        cards: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              q: { type: 'string' },
+              a: { type: 'string' },
+            },
+            required: ['q', 'a'],
+          },
+        },
+      },
+      required: ['title', 'cards'],
+    },
+    summary: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        themes: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['title', 'summary', 'themes'],
+    },
+    takeaways: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        items: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['title', 'items'],
+    },
+    concept_map: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        nodes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              concept: { type: 'string' },
+              note: { type: 'string' },
+              links: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['concept', 'note', 'links'],
+          },
+        },
+      },
+      required: ['title', 'nodes'],
+    },
+  };
+
+  try {
+    const data = await runAiJson({
+      systemInstruction,
+      prompt: `${modePrompt}\n\n${material}`,
+      schema: schemas[mode],
+    });
+    if (mode === 'flashcards') {
+      return res.json({
+        mode,
+        title: clampStr(data?.title, 120) || 'Study flashcards',
+        cards: clampArray(data?.cards, 8, (c) => (c?.q && c?.a ? { q: clampStr(c.q, 240), a: clampStr(c.a, 420) } : null)),
+      });
+    }
+    if (mode === 'summary') {
+      return res.json({
+        mode,
+        title: clampStr(data?.title, 120) || 'Reading summary',
+        summary: clampStr(data?.summary, 1800),
+        themes: clampArray(data?.themes, 6, (t) => clampStr(t, 120)),
+      });
+    }
+    if (mode === 'takeaways') {
+      return res.json({
+        mode,
+        title: clampStr(data?.title, 120) || 'Key takeaways',
+        items: clampArray(data?.items, 8, (t) => clampStr(t, 280)),
+      });
+    }
+    return res.json({
+      mode,
+      title: clampStr(data?.title, 120) || 'Concept map',
+      nodes: clampArray(data?.nodes, 6, (n) => (n?.concept ? {
+        concept: clampStr(n.concept, 90),
+        note: clampStr(n.note, 240),
+        links: clampArray(n.links, 4, (l) => clampStr(l, 90)),
+      } : null)),
+    });
+  } catch (err) {
+    sendAiError(res, err);
+  }
+});
+
+app.post('/api/ai/reading-intelligence', async (req, res) => {
+  if (!enforceRateLimit(res, [['ai-ri-ip', req.ip || 'unknown', 12, 60_000]])) return;
+  const summary = req.body?.summary && typeof req.body.summary === 'object' ? req.body.summary : {};
+  const books = clampArray(req.body?.books, 10, (b) => b && ({
+    title: clampStr(b.title, 100),
+    progress: Math.max(0, Math.min(100, Math.round(Number(b.progress) || 0))),
+    status: clampStr(b.status, 30),
+  }));
+  const recentEntries = clampArray(req.body?.recentEntries, 10, (e) => clampStr(e, 240));
+
+  const systemInstruction = [
+    'You are BookNest’s Reading Intelligence editor.',
+    'Write a brief, dignified, honest reading synthesis grounded strictly in the numbers provided.',
+    'Never invent achievements, streaks, or books. Never shame or guilt the reader for missed days.',
+    'Give calm, practical next steps tailored to the reader’s actual pattern.',
+  ].join(' ');
+
+  const prompt = JSON.stringify({
+    stats: {
+      totalMinutes: Math.max(0, Math.round(Number(summary.totalMinutes) || 0)),
+      weekMinutes: Math.max(0, Math.round(Number(summary.weekMinutes) || 0)),
+      pagesRead: Math.max(0, Math.round(Number(summary.pagesRead) || 0)),
+      uniquePages: Math.max(0, Math.round(Number(summary.uniquePages) || 0)),
+      streak: Math.max(0, Math.round(Number(summary.streak) || 0)),
+      sessionsCompleted: Math.max(0, Math.round(Number(summary.sessionsCompleted) || 0)),
+      reflections: Math.max(0, Math.round(Number(summary.reflections) || 0)),
+      notes: Math.max(0, Math.round(Number(summary.notes) || 0)),
+      cards: Math.max(0, Math.round(Number(summary.cards) || 0)),
+      dueCards: Math.max(0, Math.round(Number(summary.dueCards) || 0)),
+      dailyGoalMinutes: Math.max(1, Math.min(240, Math.round(Number(summary.dailyGoalMinutes) || 15))),
+    },
+    books,
+    recentEntries,
+  }, null, 2);
+
+  const schema = {
+    type: 'object',
+    properties: {
+      headline: { type: 'string', description: 'Crisp editorial headline (6-10 words)' },
+      brief: { type: 'string', description: '2-3 sentence honest synthesis of actual reading habits' },
+      observations: { type: 'array', items: { type: 'string' }, description: '2-3 specific pattern observations from the numbers' },
+      nextStep: { type: 'string', description: 'One gentle, concrete suggestion for the next session' },
+    },
+    required: ['headline', 'brief', 'observations', 'nextStep'],
+  };
+
+  try {
+    const data = await runAiJson({ systemInstruction, prompt, schema });
+    res.json({
+      headline: clampStr(data?.headline, 120) || 'Your reading rhythm',
+      brief: clampStr(data?.brief, 700),
+      observations: clampArray(data?.observations, 4, (o) => clampStr(o, 220)),
+      nextStep: clampStr(data?.nextStep, 260),
+    });
+  } catch (err) {
+    sendAiError(res, err);
+  }
+});
 
 app.get('/api/push/status', (req, res) => {
   if (!enforceRateLimit(res, [['status-ip', req.ip || 'unknown', 60, 60_000]])) return;

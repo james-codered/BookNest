@@ -7,7 +7,7 @@
      which this worker never deletes.
    Bump VERSION whenever any file in PRECACHE changes. */
 
-const VERSION = 'v2.1.0-premium-ui';
+const VERSION = 'v2.2.1-living-ai';
 const SHELL = 'booknest-shell-' + VERSION;
 const FONTS = 'booknest-fonts-v1';
 
@@ -25,6 +25,7 @@ const PRECACHE = [
   'icons/icon-maskable.svg',
   'icons/icon.svg',
   'index.html',
+  'js/ai.js',
   'js/backup.js',
   'js/chimes.js',
   'js/db.js',
@@ -45,6 +46,7 @@ const PRECACHE = [
   'js/ui.js',
   'js/util.js',
   'js/voice.js',
+  'js/views/ai-studio.js',
   'js/views/book-form.js',
   'js/views/book.js',
   'js/views/creator.js',

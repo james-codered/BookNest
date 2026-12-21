@@ -1,7 +1,7 @@
 /* Home — a personal, editorial front page. Warm return context, honest progress, and one clear step back in. */
 
 import { html, raw, esc, $, delegate, dayKey, greeting, fmtDur, relDay, excerpt, setHTML, softBreak, plural } from '../util.js';
-import { icon, logoMark } from '../icons.js';
+import { icon, logoMark, artIcon } from '../icons.js';
 import { getSettings } from '../settings.js';
 import * as store from '../store.js';
 import * as stats from '../stats.js';
@@ -114,6 +114,7 @@ export async function mount(root, _params, ctx) {
             <a class="btn btn--primary" href="#/library">Open library</a>
           </div>` : html`
           <div class="hero__empty">
+            <div class="mb-2">${raw(artIcon('book-3d', 62))}</div>
             <p class="kicker" id="hero-h">Begin</p>
             <h2>Your shelf is empty</h2>
             <p class="muted">Import a PDF or EPUB you already own. BookNest will remember exactly where you stopped.</p>
@@ -129,7 +130,7 @@ export async function mount(root, _params, ctx) {
             <div class="bar bar--thick mt-3" role="progressbar" aria-valuemin="0" aria-valuemax="${s.dailyMinutes}" aria-valuenow="${goalMin}" style="--p:${Math.min(1, todaySec / goalSec).toFixed(3)}"><i></i></div>
           </div>
           <div class="today__streak">
-            <span class="flame ${streak.current > 0 ? 'is-on' : ''}">${raw(icon('flame', 22))}</span>
+            <span class="flame ${streak.current > 0 ? 'is-on' : ''}" style="${streak.current > 0 ? '' : 'opacity:.38;filter:grayscale(.8)'}">${raw(artIcon('flame-3d', 30))}</span>
             <div><span class="num today__streak-n">${streak.current}</span><span class="small muted"> ${streak.current === 1 ? 'day' : 'days'}</span>
               <div class="small muted">${streak.current === 0 ? 'Read today to begin' : streak.doneToday ? 'streak' : 'Read today to keep it'}</div></div>
           </div>

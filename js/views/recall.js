@@ -3,11 +3,15 @@
 
 import { html, raw, $, setHTML, dayKey, addDays, fmtDur, fmtClock, plural, downloadBlob } from '../util.js';
 import { icon } from '../icons.js';
+import { getSettings } from '../settings.js';
 import * as store from '../store.js';
+import * as ai from '../ai.js';
+import * as chimes from '../chimes.js';
 import { openSheet, toast, undoToast, bindAutoGrow } from '../ui.js';
 import { bookOptions, voicePlayerHTML } from '../widgets.js';
 import { StudyTracker, pageRanges } from '../study.js';
 import { MAX_VOICE_SECONDS, voiceSupported, createVoiceRecorder, bindAudioPlayer, audioExtForMime } from '../voice.js';
+import { renderUnderstandResultHTML, aiErrorHTML } from './ai-studio.js';
 
 export const INTERVALS = [0, 1, 3, 7, 14, 30];
 export const MIN_RECALL_SECONDS = 60;
@@ -117,6 +121,10 @@ export function openRecallForm({ bookId = null, sessionId = null, studySessionId
   let quotaError = false;
   let audioLevel = 0;
   let playerCleanup = null;
+  let ucBusy = false;
+  let ucResult = null;
+  let ucError = null;
+  let ucCardSaved = false;
 
   const sheet = openSheet({
     title: intro ? 'Session complete' : isEdit ? 'Edit recall' : 'What do you remember?',
@@ -133,6 +141,14 @@ export function openRecallForm({ bookId = null, sessionId = null, studySessionId
       <div class="field">
         <span class="field__label">Voice reflection</span>
         <div id="vr-box" class="voice-box"></div>
+      </div>
+
+      <div class="field">
+        <div class="row row--between" style="gap:10px;flex-wrap:wrap">
+          <span class="small muted">Want feedback on your summary?</span>
+          <button type="button" class="btn btn--secondary btn--sm" data-uc-run>${raw(icon('sparkles', 15))}Check understanding</button>
+        </div>
+        <div id="uc-box"></div>
       </div>
 
       <label class="switch-row"><span class="switch-row__text"><strong>I understood this section</strong><small>Be honest with yourself. It helps you decide what to revisit.</small></span>
@@ -156,7 +172,25 @@ export function openRecallForm({ bookId = null, sessionId = null, studySessionId
 
   const form = $('#rf', sheet.el);
   const vrBox = $('#vr-box', sheet.el);
+  const ucBox = $('#uc-box', sheet.el);
   const supported = voiceSupported();
+
+  function renderUnderstand() {
+    if (!ucBox) return;
+    if (ucBusy) {
+      setHTML(ucBox, html`<div class="working mt-2"><div class="spinner"></div><span class="small muted">Checking your recall…</span></div>`);
+      return;
+    }
+    if (ucError) {
+      setHTML(ucBox, html`<div class="mt-2">${aiErrorHTML(ucError)}</div>`);
+      return;
+    }
+    if (ucResult) {
+      setHTML(ucBox, renderUnderstandResultHTML(ucResult, { cardSaved: ucCardSaved }));
+      return;
+    }
+    setHTML(ucBox, '');
+  }
 
   const recorder = createVoiceRecorder({
     onState: () => renderVoice(),
@@ -265,6 +299,54 @@ export function openRecallForm({ bookId = null, sessionId = null, studySessionId
   }
 
   renderVoice();
+
+  sheet.el.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-uc-run]')) {
+      const summaryText = (form.text.value || '').trim();
+      if (summaryText.length < 10) {
+        toast('Write a sentence or two about what you remember first.');
+        form.text.focus();
+        return;
+      }
+      const bid = effectiveBookId || (form.book ? form.book.value || null : null);
+      const bk = bid ? store.bookById(bid) : null;
+      const pagesLabel = intro?.pages?.length ? `p. ${pageRanges(intro.pages)}` : '';
+      ucBusy = true; ucError = null; ucCardSaved = false;
+      renderUnderstand();
+      try {
+        ucResult = await ai.understandCheck({
+          bookTitle: bk?.title || '',
+          author: bk?.author || '',
+          pages: pagesLabel,
+          userSummary: summaryText,
+        });
+      } catch (err) {
+        ucError = err;
+      } finally {
+        ucBusy = false;
+        renderUnderstand();
+      }
+      return;
+    }
+    if (e.target.closest('[data-uc-save-card]') && ucResult?.suggestedCard && !ucCardSaved) {
+      const bid = effectiveBookId || (form.book ? form.book.value || null : null);
+      const ok = await store.upsert('cards', {
+        bookId: bid,
+        q: ucResult.suggestedCard.q,
+        a: ucResult.suggestedCard.a,
+        box: 1,
+        dueOn: addDays(dayKey(), 1),
+        lastReviewedAt: null,
+        reviews: 0,
+      });
+      if (ok) {
+        ucCardSaved = true;
+        if (getSettings().reminders?.soundEnabled !== false) chimes.playSuccessChime();
+        toast('Suggested question added to Review.');
+        renderUnderstand();
+      }
+    }
+  });
 
   vrBox.addEventListener('click', async (e) => {
     if (e.target.closest('[data-vr-start]')) {
@@ -450,6 +532,7 @@ export function openRecallForm({ bookId = null, sessionId = null, studySessionId
     }
     saved = true;
     store.clearDraft(draftKey);
+    if (getSettings().reminders?.soundEnabled !== false) chimes.playSuccessChime();
     sheet.close();
     toast('Saved.');
   });

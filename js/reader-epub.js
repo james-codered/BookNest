@@ -222,6 +222,19 @@ img,svg,video{max-width:100% !important;height:auto !important;object-fit:contai
     } catch { const hit = bookmarks.find((m) => m.cfi === a); return hit ? hit.id : null; }
   }
 
+  /** Extract visible chapter text cleanly for Ask Your Book (never mutates the DOM). */
+  getCurrentChapterText(maxChars = 6000) {
+    try {
+      const doc = this._contents?.document;
+      const body = doc?.body;
+      if (!body) return '';
+      const raw = (body.innerText || body.textContent || '').replace(/\s+/g, ' ').trim();
+      return raw.slice(0, maxChars);
+    } catch {
+      return '';
+    }
+  }
+
   destroy() {
     this.destroyed = true;
     try { this.rendition && this.rendition.destroy(); } catch { /* ignore */ }

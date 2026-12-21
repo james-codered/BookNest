@@ -1,7 +1,7 @@
 /* BookNest — boot, router, tab bar, mini timer, global handlers. */
 
 import { $, html, fmtClock, delegate } from './util.js';
-import { icon } from './icons.js';
+import { icon, tabIcon } from './icons.js';
 import { applyTheme, getSettings } from './settings.js';
 import * as store from './store.js';
 import * as timer from './timer.js';
@@ -101,7 +101,7 @@ async function renderRoute() {
 
 /* ---------- tab bar ---------- */
 function buildTabs() {
-  $('#tabbar').innerHTML = TABS.map((t) => `<a class="tab" href="${t.href}" data-tab="${t.id}">${icon(t.icon, 22)}<span>${t.label}</span></a>`).join('');
+  $('#tabbar').innerHTML = TABS.map((t) => `<a class="tab" href="${t.href}" data-tab="${t.id}">${tabIcon(t.icon, 22)}<span>${t.label}</span></a>`).join('');
 }
 function updateTabs(active) {
   document.querySelectorAll('#tabbar .tab').forEach((a) => { if (a.dataset.tab === active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

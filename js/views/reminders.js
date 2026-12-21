@@ -1,13 +1,21 @@
-/* Smart Study Reminders sheet — flexible schedules, musical chimes, pause/snooze, Web Push + offline .ics. */
+/* Smart Study Reminders sheet — dimensional onboarding, BookNest Signature chime, pause/snooze, Web Push + Google Calendar & .ics. */
 
 import { html, raw, $, setHTML, dayKey } from '../util.js';
-import { icon } from '../icons.js';
+import { icon, artIcon } from '../icons.js';
 import { getSettings, setSettings } from '../settings.js';
 import * as store from '../store.js';
 import * as stats from '../stats.js';
 import * as reminders from '../reminders.js';
 import * as chimes from '../chimes.js';
 import { openSheet, toast } from '../ui.js';
+
+function triggerBellRing(root) {
+  const el = root?.querySelector?.('[data-bell-art]');
+  if (!el) return;
+  el.classList.remove('is-ringing');
+  void el.offsetWidth;
+  el.classList.add('is-ringing');
+}
 
 export function openRemindersSheet({ onChange = () => {} } = {}) {
   const sheet = openSheet({
@@ -37,37 +45,34 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
     const s = getSettings();
     const r = s.reminders;
     const perm = reminders.permissionState();
+    const onboard = reminders.notificationOnboardingState(perm, pushState);
     const summary = reminders.reminderStatusSummary(r);
     const paused = reminders.isPaused(r);
     const snoozed = reminders.isSnoozed(r);
     const daysSet = new Set(r.days || []);
     const preview = reminders.previewMessage(s.dailyMinutes, currentStreak());
     const soundOn = r.soundEnabled !== false;
-    const soundId = r.soundId || 'kalimba';
+    const soundId = r.soundId || 'booknest-signature';
     const playingNow = chimes.isPlaying();
     const playingId = chimes.getPlayingId();
-
-    let deliveryNote;
-    if (perm === 'unsupported') {
-      deliveryNote = 'This browser doesn’t support web notifications. Musical reminders still play while BookNest is open; use Calendar (.ics) for offline phone alarms.';
-    } else if (perm === 'denied') {
-      deliveryNote = 'Notifications are blocked in browser settings. Musical reminders still play while BookNest is open, or use the calendar alarm (.ics).';
-    } else if (r.enabled && pushState.subscribed && pushState.serverReady) {
-      deliveryNote = 'Background Web Push is active for closed-app alerts (uses your device’s default notification sound). Gentle 10-second melodies play when BookNest is open.';
-    } else if (r.enabled && !navigator.onLine) {
-      deliveryNote = 'You are offline right now. Your schedule and melody work locally, and background push will sync next time you’re online.';
-    } else if (r.enabled && pushState.supported && !pushState.serverReady) {
-      deliveryNote = 'Open-app musical reminders work offline. Use the calendar alarm (.ics) for guaranteed offline phone alarms when the app is closed.';
-    } else {
-      deliveryNote = 'Reminders are optional and stay off unless you turn them on. No books, notes, or reading history ever leave your device.';
-    }
+    const tz = r.timezone || reminders.DEFAULT_TIMEZONE;
+    const gcal = reminders.buildGoogleCalendarUrl({ time: r.time, days: r.days, dailyMinutes: s.dailyMinutes, timezone: tz });
+    const pushActive = Boolean(r.enabled && pushState.subscribed && pushState.serverReady);
 
     setHTML(body, html`
-      <div class="notice notice--info">
-        ${raw(icon('bell', 18))}
-        <div>
-          <strong>${summary.label}</strong>
-          <div class="small mt-1">${deliveryNote}</div>
+      <div class="notif-onboard rise">
+        <div class="notif-onboard__top">
+          <div data-bell-art style="flex:none">${raw(artIcon('bell-3d', 52))}</div>
+          <div class="notif-onboard__body">
+            <h3>${onboard.title}</h3>
+            <p>${onboard.body}</p>
+            <p class="small muted mt-2"><strong>Schedule:</strong> ${summary.label}</p>
+            <div class="rem-actions mt-3">
+              ${onboard.showEnable ? html`<button type="button" class="btn btn--primary btn--sm" data-enable-notif>${raw(icon('bell', 15))}Enable notifications</button>` : ''}
+              ${onboard.showCheckAgain ? html`<button type="button" class="btn btn--secondary btn--sm" data-check-perm>${raw(icon('refresh', 15))}Check again</button>` : ''}
+              ${perm === 'denied' ? html`<a class="btn btn--secondary btn--sm" href="${gcal.url}" target="_blank" rel="noopener noreferrer">${raw(icon('calendar', 15))}Use Google Calendar</a>` : ''}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -97,22 +102,22 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
       <div class="field">
         <label class="switch-row">
           <span class="switch-row__text">
-            <strong>Musical reminder sound (~10s)</strong>
-            <small>Plays a calm melody when BookNest is open.</small>
+            <strong>BookNest reminder sound</strong>
+            <small>Original signature chime or calm 10s melodies while open.</small>
           </span>
           <span class="switch">
             <input type="checkbox" id="rem-sound" ${soundOn ? 'checked' : ''}>
             <span class="switch__track"></span>
           </span>
         </label>
-        <div class="melody-list ${soundOn ? '' : 'is-disabled'}" role="radiogroup" aria-label="Choose reminder melody">
-          ${chimes.MELODIES.map((m) => {
+        <div class="melody-list ${soundOn ? '' : 'is-disabled'}" role="radiogroup" aria-label="Choose reminder sound">
+          ${chimes.SOUND_OPTIONS.map((m) => {
             const active = soundId === m.id;
             const isThisPlaying = playingNow && playingId === m.id;
             return html`<div class="melody-row ${active ? 'is-selected' : ''}">
               <button type="button" class="melody-pick" role="radio" aria-checked="${active}" data-melody="${m.id}">
                 <span class="melody-radio" aria-hidden="true"></span>
-                <span class="grow"><strong>${m.name}</strong><small class="muted">${m.desc}</small></span>
+                <span class="grow"><strong>${m.name}${m.id === 'booknest-signature' ? ' · Default' : ''}</strong><small class="muted">${m.desc}</small></span>
               </button>
               <button type="button" class="btn btn--secondary btn--sm" data-preview="${m.id}" aria-label="${isThisPlaying ? 'Stop preview' : 'Preview ' + m.name}">
                 ${raw(icon(isThisPlaying ? 'stop' : 'volume-2', 15))}${isThisPlaying ? 'Stop' : 'Preview'}
@@ -120,7 +125,36 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
             </div>`;
           })}
         </div>
-        <span class="field__hint">Browser rules allow custom 10-second melodies only while BookNest is open. When the app is closed, Android and browser notifications use your phone’s standard sound — or tap Calendar alarm (.ics) below for an offline alarm.</span>
+        <span class="field__hint">Custom audio plays reliably while BookNest is open. When closed, Android Chrome uses your phone’s standard notification sound — for loud OS alarms, save the Google Calendar event below.</span>
+      </div>
+
+      <div class="field">
+        <span class="field__label">Google Calendar recurring study event</span>
+        <div class="gcal-card">
+          <div class="row" style="gap:10px;align-items:center">
+            ${raw(artIcon('calendar-3d', 36))}
+            <div>
+              <strong>${gcal.title}</strong>
+              <p class="small muted">Opens Google Calendar prefilled — tap Save there to confirm.</p>
+            </div>
+          </div>
+          <dl class="gcal-card__grid">
+            <dt>Days</dt><dd>${gcal.daysSummary}</dd>
+            <dt>Time</dt><dd>${gcal.timeRange} (${gcal.durationMinutes} min)</dd>
+            <dt>Time zone</dt><dd>${gcal.timezone}</dd>
+          </dl>
+          <label class="field mt-3">
+            <span class="field__label">Calendar time zone</span>
+            <select class="select" id="rem-tz">
+              ${reminders.TIMEZONE_OPTIONS.map((opt) => html`<option value="${opt.id}" ${opt.id === tz ? 'selected' : ''}>${opt.label}</option>`)}
+            </select>
+          </label>
+          ${pushActive ? html`<p class="small muted mt-2">${raw(icon('info', 14))} Web Push is also active. Use either Calendar or Push if you’d prefer not to get duplicate reminders.</p>` : ''}
+          <div class="rem-actions mt-3">
+            <a class="btn btn--primary btn--sm" href="${gcal.url}" target="_blank" rel="noopener noreferrer">${raw(icon('external-link', 15))}Review in Google Calendar</a>
+            <button type="button" class="btn btn--secondary btn--sm" data-ics>${raw(icon('calendar', 15))}Download .ics</button>
+          </div>
+        </div>
       </div>
 
       ${r.enabled ? html`
@@ -160,13 +194,11 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
       </div>
 
       <div class="field">
-        <span class="field__label">Test &amp; offline backup</span>
+        <span class="field__label">Test delivery</span>
         <div class="rem-actions">
           <button type="button" class="btn btn--secondary btn--sm" data-test="0" ${testing || perm === 'unsupported' ? 'disabled' : ''}>${raw(icon('bell', 16))}Send test now</button>
           <button type="button" class="btn btn--secondary btn--sm" data-test="10" ${testing || perm === 'unsupported' ? 'disabled' : ''}>Test in 10s (close app)</button>
-          <button type="button" class="btn btn--secondary btn--sm" data-ics>${raw(icon('calendar', 16))}Calendar alarm (.ics)</button>
         </div>
-        <span class="field__hint">The .ics calendar file runs offline on your phone’s clock for the exact days and time you picked above.</span>
       </div>
     `);
   }
@@ -181,9 +213,10 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
       chimes.unlockAudio();
       if (t.checked) {
         const res = await reminders.enableReminders();
+        triggerBellRing(body);
         if (res.pushSynced) toast('Reminders enabled with background delivery and sound.');
-        else if (res.permission === 'granted') toast('Reminders enabled.');
-        else toast('In-app reminders saved. Add Calendar (.ics) or enable browser notifications for closed-app alerts.');
+        else if (res.permission === 'granted') toast('Reminders enabled. Connect online anytime for background push.');
+        else toast('In-app reminders saved. Enable browser notifications or use Google Calendar for closed-app alerts.');
         await refreshPush();
       } else {
         chimes.stopMelody();
@@ -201,13 +234,20 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
       toast(`Reminder time set to ${t.value}.`, { duration: 2000 });
       return;
     }
+    if (t.id === 'rem-tz' && t.value) {
+      setSettings({ reminders: { timezone: t.value } });
+      draw();
+      onChange();
+      toast(`Calendar time zone set to ${t.value}.`, { duration: 2200 });
+      return;
+    }
     if (t.id === 'rem-sound') {
       chimes.unlockAudio();
       if (!t.checked) chimes.stopMelody();
       setSettings({ reminders: { soundEnabled: t.checked } });
       draw();
       onChange();
-      toast(t.checked ? 'Reminder melody enabled.' : 'Reminder melody muted.');
+      toast(t.checked ? 'Reminder sound enabled.' : 'Reminder sound muted.');
       return;
     }
     if (t.id === 'rem-milestones') {
@@ -217,6 +257,40 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
   });
 
   body.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-bell-art]')) {
+      triggerBellRing(body);
+      return;
+    }
+
+    if (e.target.closest('[data-enable-notif]')) {
+      chimes.unlockAudio();
+      const res = await reminders.enableReminders();
+      triggerBellRing(body);
+      await refreshPush();
+      onChange();
+      if (res.permission === 'granted') {
+        chimes.playSuccessChime();
+        toast(res.pushSynced ? 'Notifications enabled and connected.' : 'Browser notifications enabled.');
+      } else if (res.permission === 'denied') {
+        toast('Notifications were blocked. Follow the quick steps shown or use Google Calendar.', { error: true, duration: 6000 });
+      }
+      return;
+    }
+
+    if (e.target.closest('[data-check-perm]')) {
+      await refreshPush();
+      onChange();
+      const perm = reminders.permissionState();
+      if (perm === 'granted') {
+        const sync = await reminders.syncPushSubscription({ requestIfMissing: true });
+        await refreshPush();
+        toast(sync.synced ? 'Notifications are active and ready.' : 'Permission is granted.');
+      } else {
+        toast(perm === 'denied' ? 'Still blocked in browser settings.' : 'Not enabled yet.');
+      }
+      return;
+    }
+
     const melBtn = e.target.closest('[data-melody]');
     if (melBtn) {
       chimes.unlockAudio();
@@ -234,6 +308,7 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
         chimes.stopMelody();
         return;
       }
+      triggerBellRing(body);
       const res = await chimes.playMelody(id, {
         onBlocked: () => toast('Tap Preview once more to allow audio in your browser.', { error: true }),
       });
@@ -292,6 +367,7 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
       testing = true; draw();
       const res = await reminders.sendTestReminder({ delaySeconds: delay });
       testing = false;
+      triggerBellRing(body);
       await refreshPush();
       onChange();
       if (!res.ok) {
@@ -317,12 +393,13 @@ export function openRemindersSheet({ onChange = () => {} } = {}) {
   return sheet;
 }
 
-/** Foreground due-reminder sheet with Start reading, Snooze 1h, and Stop/Dismiss controls. */
+/** Foreground due-reminder sheet with ringing brass bell, Start reading, Snooze 1h, and Stop/Dismiss controls. */
 export function openReminderAlert({ reason = 'scheduled' } = {}) {
   const s = getSettings();
   const r = s.reminders;
   const cont = store.continueBook();
   const soundOn = r.soundEnabled !== false;
+  const soundId = r.soundId || 'booknest-signature';
   let audioBlocked = false;
 
   const sheet = openSheet({
@@ -346,20 +423,23 @@ export function openReminderAlert({ reason = 'scheduled' } = {}) {
     const msg = reminders.previewMessage(s.dailyMinutes, streak);
 
     setHTML(host, html`
-      <div class="rem-preview">
-        <p class="serif" style="font-size:var(--t-lead)"><strong>${msg.title}</strong></p>
-        <p class="small muted mt-1">${msg.body}</p>
+      <div class="row" style="gap:14px;align-items:center">
+        <div data-bell-art class="${playing ? 'is-ringing' : ''}" style="flex:none">${raw(artIcon('bell-3d', 56))}</div>
+        <div>
+          <p class="serif" style="font-size:var(--t-lead)"><strong>${msg.title}</strong></p>
+          <p class="small muted mt-1">${msg.body}</p>
+        </div>
       </div>
       ${cont ? html`<p class="small">Next up: <strong>${cont.title}</strong></p>` : ''}
       ${soundOn ? html`
         <div class="row row--between" style="gap:10px;flex-wrap:wrap">
           ${playing ? html`
-            <span class="small muted">${raw(icon('music', 15))} Playing melody…</span>
+            <span class="small muted">${raw(icon('music', 15))} Playing reminder sound…</span>
             <button type="button" class="btn btn--secondary btn--sm" data-rem-stop>${raw(icon('stop', 14))}Stop sound</button>
           ` : audioBlocked ? html`
-            <span class="small muted">Tap to hear your reminder melody.</span>
-            <button type="button" class="btn btn--secondary btn--sm" data-rem-play>${raw(icon('volume-2', 15))}Play melody</button>
-          ` : html`<span class="small muted">${raw(icon('music', 15))} Melody finished</span>`}
+            <span class="small muted">Tap to hear your reminder sound.</span>
+            <button type="button" class="btn btn--secondary btn--sm" data-rem-play>${raw(icon('volume-2', 15))}Play sound</button>
+          ` : html`<span class="small muted">${raw(icon('music', 15))} Sound finished</span>`}
         </div>
       ` : ''}
     `);
@@ -369,7 +449,7 @@ export function openReminderAlert({ reason = 'scheduled' } = {}) {
   draw();
 
   if (soundOn) {
-    chimes.playMelody(r.soundId || 'kalimba', {
+    chimes.playMelody(soundId, {
       onBlocked: () => { audioBlocked = true; draw(); },
     });
   }
@@ -381,7 +461,8 @@ export function openReminderAlert({ reason = 'scheduled' } = {}) {
     }
     if (e.target.closest('[data-rem-play]')) {
       audioBlocked = false;
-      await chimes.playMelody(r.soundId || 'kalimba');
+      triggerBellRing(host);
+      await chimes.playMelody(soundId);
       draw();
       return;
     }

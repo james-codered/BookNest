@@ -19,7 +19,9 @@ export const DEFAULTS = Object.freeze({
     time: '20:00',
     days: [1, 2, 3, 4, 5, 6, 0], // 0=Sun..6=Sat
     soundEnabled: true,
-    soundId: 'kalimba',           // kalimba | bell | harp
+    soundId: 'booknest-signature', // booknest-signature | kalimba | bell | harp
+    timezone: 'Africa/Lagos',
+    notifPromptDismissedAt: null,
     pausedUntil: null,            // null | 'indefinite' | 'YYYY-MM-DD'
     snoozedUntil: null,           // timestamp ms | null
     snoozeKind: null,             // 'alert' | 'skip' | null

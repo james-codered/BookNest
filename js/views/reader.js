@@ -57,6 +57,7 @@ export async function mount(root, [id], ctx) {
         <button type="button" class="rd-tool" data-notes>${icon('note', 22)}<span>Notes</span></button>
         ${format === 'pdf' ? `<button type="button" class="rd-tool" data-passage>${icon('quote', 22)}<span>Passage</span></button>
         <span class="rd-zoom"><button type="button" class="iconbtn" data-zoom-out aria-label="Zoom out">${icon('zoom-out', 22)}</button><button type="button" class="rd-zoomval" data-zoom-fit id="rd-zoomval" aria-label="Fit to width">100%</button><button type="button" class="iconbtn" data-zoom-in aria-label="Zoom in">${icon('zoom-in', 22)}</button></span>` : ''}
+        <button type="button" class="rd-tool" data-ask>${icon('sparkles', 22)}<span>Ask</span></button>
         <button type="button" class="rd-tool" data-focus>${icon('maximize', 22)}<span>Focus</span></button>
         ${format === 'pdf' ? `<button type="button" class="rd-tool rd-study" data-finish id="rd-study" aria-label="Finish reading session"></button>` : ''}
       </div>
@@ -387,6 +388,27 @@ export async function mount(root, [id], ctx) {
   delegate(root, 'click', '[data-contents]', () => engine && openContents());
   delegate(root, 'click', '[data-notes]', () => openNotes());
   delegate(root, 'click', '[data-passage]', () => openNoteEditor({ kind: 'quote' }));
+  delegate(root, 'click', '[data-ask]', async () => {
+    const m = await import('./ai-studio.js');
+    const locLabel = format === 'pdf'
+      ? `Page ${engine?.page || 1}${engine?.total ? ' of ' + engine.total : ''}`
+      : (engine?.locationLabel?.() || 'Current chapter');
+    m.openAskBook({
+      bookId: id,
+      locatorLabel: locLabel,
+      getExcerpt: async () => {
+        if (!engine) return '';
+        if (format === 'pdf' && typeof engine.getPageText === 'function') {
+          const r = await engine.getPageText();
+          return r?.text || '';
+        }
+        if (format === 'epub' && typeof engine.getCurrentChapterText === 'function') {
+          return engine.getCurrentChapterText(6000);
+        }
+        return '';
+      },
+    });
+  });
   delegate(root, 'click', '[data-focus]', () => toggleFocus(true));
   delegate(root, 'click', '[data-finish]', onStudyButton);
   delegate(root, 'click', '[data-zoom-in]', () => engine && engine.zoomIn());

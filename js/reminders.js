@@ -19,6 +19,16 @@ export const DAYS = [
   { n: 0, short: 'S', name: 'Sun', full: 'Sunday', ics: 'SU' },
 ];
 
+export const DEFAULT_TIMEZONE = 'Africa/Lagos';
+export const TIMEZONE_OPTIONS = Object.freeze([
+  { id: 'Africa/Lagos', label: 'Africa/Lagos (WAT, UTC+1)' },
+  { id: 'Africa/Accra', label: 'Africa/Accra (GMT, UTC+0)' },
+  { id: 'Africa/Nairobi', label: 'Africa/Nairobi (EAT, UTC+3)' },
+  { id: 'Africa/Johannesburg', label: 'Africa/Johannesburg (SAST, UTC+2)' },
+  { id: 'Europe/London', label: 'Europe/London (GMT/BST)' },
+  { id: 'America/New_York', label: 'America/New_York (ET)' },
+]);
+
 const AUTH_TOKEN_KEY = 'bn.push.auth.v1';
 
 function generateSecretToken() {
@@ -121,7 +131,60 @@ export function reminderStatusSummary(r = getSettings().reminders) {
   return {
     state: 'active',
     label: `${formatDaysSummary(r.days)} · ${r.time}`,
-    detail: perm === 'granted' ? 'Friendly reminders active.' : 'Turn on browser notifications for closed-app alerts, or use open-app melodies.',
+    detail: perm === 'granted' ? 'Notifications allowed. Background alerts require an active online push subscription.' : 'Enable notifications for closed-app alerts, or keep melodies active while BookNest is open.',
+  };
+}
+
+/** Honest UI state copy for the in-app notification permission onboarding card. */
+export function notificationOnboardingState(perm = permissionState(), pushState = null) {
+  if (perm === 'unsupported') {
+    return {
+      kind: 'unsupported',
+      title: 'Browser alerts aren’t available here',
+      body: 'This browser doesn’t support Web Notifications. Melodies still play while BookNest is open, and Google Calendar or .ics gives you reliable phone alarms.',
+      showEnable: false,
+      showCheckAgain: false,
+      showSettingsHelp: false,
+    };
+  }
+  if (perm === 'denied') {
+    return {
+      kind: 'denied',
+      title: 'Notifications are currently blocked',
+      body: 'Android Chrome: tap the lock/tune icon in the address bar → Permissions → Notifications → Allow. Then tap Check again below, or save a recurring Google Calendar alarm instead.',
+      showEnable: false,
+      showCheckAgain: true,
+      showSettingsHelp: true,
+    };
+  }
+  if (perm === 'granted') {
+    const pushActive = Boolean(pushState?.subscribed && pushState?.serverReady);
+    if (pushActive) {
+      return {
+        kind: 'granted-push',
+        title: 'Reading reminders are ready',
+        body: 'Browser permission is granted and background push is connected. Closed-app alerts use your phone’s notification sound; melodies play when BookNest is open.',
+        showEnable: false,
+        showCheckAgain: false,
+        showSettingsHelp: false,
+      };
+    }
+    return {
+      kind: 'granted-local',
+      title: 'Browser permission is granted',
+      body: 'Background push isn’t connected yet (connect online and enable Push to receive closed-app alerts). In-app signature melodies work anytime BookNest is open.',
+      showEnable: false,
+      showCheckAgain: true,
+      showSettingsHelp: false,
+    };
+  }
+  return {
+    kind: 'default',
+    title: 'Never miss your quiet reading window',
+    body: 'Allow gentle BookNest reminders so your study time finds you calmly — no guilt, easy snooze, and full control over days and sound.',
+    showEnable: true,
+    showCheckAgain: false,
+    showSettingsHelp: false,
   };
 }
 
@@ -362,10 +425,75 @@ export async function sendTestReminder({ delaySeconds = 0 } = {}) {
   return { ok: shown, mode: 'local', delaySeconds: 0 };
 }
 
-/** Generate a day-aware .ics file so the phone's calendar handles offline alarms reliably. */
+function pad2(n) { return String(n).padStart(2, '0'); }
+
+function computeNextStartDate(days, timeHHMM, refDate = new Date()) {
+  const [hhRaw, mmRaw] = String(timeHHMM || '20:00').split(':');
+  const hh = Math.max(0, Math.min(23, Number(hhRaw) || 20));
+  const mm = Math.max(0, Math.min(59, Number(mmRaw) || 0));
+  const allowed = new Set(Array.isArray(days) && days.length ? days : [0, 1, 2, 3, 4, 5, 6]);
+  for (let offset = 0; offset < 8; offset++) {
+    const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() + offset, hh, mm, 0, 0);
+    if (!allowed.has(d.getDay())) continue;
+    if (offset === 0 && d.getTime() <= refDate.getTime()) continue;
+    return d;
+  }
+  return new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() + 1, hh, mm, 0, 0);
+}
+
+/** Build a prefilled recurring Google Calendar event URL (safe fixed origin, never saves automatically). */
+export function buildGoogleCalendarUrl({
+  time = null,
+  days = null,
+  dailyMinutes = null,
+  timezone = null,
+  title = null,
+  bookTitle = null,
+  refDate = new Date(),
+} = {}) {
+  const s = getSettings();
+  const r = s.reminders || {};
+  const chosenTime = /^\d{2}:\d{2}$/.test(time || '') ? time : (r.time || '20:00');
+  const chosenDays = Array.isArray(days) && days.length ? days : (Array.isArray(r.days) && r.days.length ? r.days : [0, 1, 2, 3, 4, 5, 6]);
+  const mins = Math.max(5, Math.min(180, Number(dailyMinutes ?? s.dailyMinutes) || 20));
+  const tz = String(timezone || r.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+
+  const start = computeNextStartDate(chosenDays, chosenTime, refDate);
+  const end = new Date(start.getTime() + mins * 60_000);
+  const fmtLocal = (dt) => `${dt.getFullYear()}${pad2(dt.getMonth() + 1)}${pad2(dt.getDate())}T${pad2(dt.getHours())}${pad2(dt.getMinutes())}00`;
+
+  const byDay = DAYS.filter((x) => chosenDays.includes(x.n)).map((x) => x.ics);
+  const rrule = byDay.length === 7 ? 'RRULE:FREQ=DAILY' : `RRULE:FREQ=WEEKLY;BYDAY=${byDay.join(',')}`;
+  const eventTitle = title || (bookTitle ? `Read ${bookTitle} — BookNest` : `BookNest reading session (${mins} min)`);
+  const details = `Scheduled study session from BookNest (${mins} minutes).\nOpen BookNest on your phone to continue right where you left off.`;
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: eventTitle,
+    dates: `${fmtLocal(start)}/${fmtLocal(end)}`,
+    ctz: tz,
+    recur: rrule,
+    details,
+  });
+
+  const startLabel = `${pad2(start.getHours())}:${pad2(start.getMinutes())}`;
+  const endLabel = `${pad2(end.getHours())}:${pad2(end.getMinutes())}`;
+  return {
+    url: `https://calendar.google.com/calendar/render?${params.toString()}`,
+    title: eventTitle,
+    timeRange: `${startLabel}–${endLabel}`,
+    daysSummary: formatDaysSummary(chosenDays),
+    durationMinutes: mins,
+    timezone: tz,
+    rrule,
+  };
+}
+
+/** Generate a day-aware .ics file with Africa/Lagos VTIMEZONE support for offline calendar alarms. */
 export function downloadCalendarReminder() {
   const s = getSettings();
   const r = s.reminders;
+  const tz = String(r.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
   const [hhRaw, mmRaw] = (r.time || '20:00').split(':');
   const hh = (hhRaw || '20').padStart(2, '0');
   const mm = (mmRaw || '00').padStart(2, '0');
@@ -374,15 +502,32 @@ export function downloadCalendarReminder() {
   const byDay = DAYS.filter((x) => selectedDays.includes(x.n)).map((x) => x.ics);
   const rrule = byDay.length === 7 ? 'RRULE:FREQ=DAILY' : `RRULE:FREQ=WEEKLY;BYDAY=${byDay.join(',')}`;
   const mins = Math.max(5, Math.min(180, Number(s.dailyMinutes) || 15));
+  const useLagosVtz = tz === 'Africa/Lagos';
 
-  const ics = [
+  const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//BookNest//SmartStudyReminder//EN',
+    `X-WR-TIMEZONE:${tz}`,
+  ];
+  if (useLagosVtz) {
+    lines.push(
+      'BEGIN:VTIMEZONE',
+      'TZID:Africa/Lagos',
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0100',
+      'TZOFFSETTO:+0100',
+      'TZNAME:WAT',
+      'END:STANDARD',
+      'END:VTIMEZONE'
+    );
+  }
+  lines.push(
     'BEGIN:VEVENT',
     `UID:booknest-study-${d}@local`,
     `DTSTAMP:${d}T000000Z`,
-    `DTSTART:${d}T${hh}${mm}00`,
+    useLagosVtz ? `DTSTART;TZID=Africa/Lagos:${d}T${hh}${mm}00` : `DTSTART:${d}T${hh}${mm}00`,
     `DURATION:PT${mins}M`,
     rrule,
     `SUMMARY:Quiet reading (${mins} min) — BookNest`,
@@ -393,10 +538,10 @@ export function downloadCalendarReminder() {
     'TRIGGER:PT0M',
     'END:VALARM',
     'END:VEVENT',
-    'END:VCALENDAR',
-  ].join('\r\n');
+    'END:VCALENDAR'
+  );
 
-  downloadBlob(new Blob([ics], { type: 'text/calendar' }), 'booknest-study-reminder.ics');
+  downloadBlob(new Blob([lines.join('\r\n')], { type: 'text/calendar' }), 'booknest-study-reminder.ics');
 }
 
 /* ---------- Gentle habit cues & milestone celebrations ---------- */
@@ -415,6 +560,9 @@ export function checkMilestones({ announce = true } = {}) {
   setSettings({ reminders: { lastCelebrated: ms.done.map((m) => m.id) } });
   const latest = unseen[0];
   if (announce && s.reminders.celebrateMilestones !== false) {
+    if (s.reminders.soundEnabled !== false) {
+      import('./chimes.js').then((c) => c.playSuccessChime()).catch(() => {});
+    }
     toast(`Milestone reached: ${latest.title}`, {
       duration: 6000,
       action: 'Insights',

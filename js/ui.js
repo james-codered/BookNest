@@ -1,7 +1,7 @@
 /* BookNest — shared UI primitives: toasts, sheets, confirm dialogs, covers, empty states. */
 
 import { html, raw, esc, hash, initialOf, $, softBreak } from './util.js';
-import { icon } from './icons.js';
+import { icon, artIcon } from './icons.js';
 import { coverURL, bookById } from './store.js';
 
 /* ---------- Toasts ---------- */
@@ -159,16 +159,19 @@ export function locationText(book) {
 export function statusLabel(s) { return s === 'reading' ? 'Reading' : s === 'completed' ? 'Finished' : 'Unread'; }
 export const statusWord = (s) => raw(`<span class="status status--${s}">${esc(statusLabel(s))}</span>`);
 
-const ART = {
-  book: '<path d="M48 62C38 54 22 52 8 54V12c14-2 30 0 40 8z"/><path d="M48 62c10-8 26-10 40-8V12c-14-2-30 0-40 8z"/><path d="M48 20v42"/><path d="M40 3h16v21l-8-6-8 6z" fill="currentColor" fill-opacity=".22"/>',
-  shelf: '<path d="M6 64h84"/><rect x="12" y="22" width="12" height="42" rx="1.5"/><rect x="27" y="12" width="14" height="52" rx="1.5"/><rect x="44" y="26" width="11" height="38" rx="1.5"/><path d="m60 64 8-42 11 2-8 42z"/><path d="M16 32h4M32 24h4M32 30h4"/>',
-  pen: '<rect x="14" y="8" width="52" height="58" rx="3"/><path d="M24 24h32M24 34h32M24 44h20"/><path d="m58 60 24-26 6 6-24 26-9 3z" fill="currentColor" fill-opacity=".18"/>',
-  chart: '<path d="M8 64h80"/><path d="M18 64V44M34 64V32M50 64V50M66 64V22M82 64V38"/><path d="M14 24l20-8 16 10 20-14 16 6" opacity=".6"/>',
-  cards: '<rect x="12" y="18" width="52" height="38" rx="3" transform="rotate(-6 38 37)"/><rect x="30" y="16" width="52" height="38" rx="3" fill="var(--bg)"/><path d="M40 30h32M40 40h20"/>',
+const ART_MAP = {
+  book: 'book-3d',
+  shelf: 'shelf-3d',
+  pen: 'pen-3d',
+  chart: 'chart-3d',
+  cards: 'cards-3d',
+  mic: 'mic-3d',
+  bell: 'bell-3d',
 };
 export function emptyState({ art = 'book', title, text = '', cta = '', ctaAttr = '' } = {}) {
+  const mapped = ART_MAP[art] || 'book-3d';
   return html`<div class="empty">
-    <svg class="art" width="96" height="72" viewBox="0 0 96 72" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ART[art] || ART.book)}</svg>
+    <div class="empty__art rise">${raw(artIcon(mapped, 74))}</div>
     <h3>${title}</h3>${text ? html`<p>${text}</p>` : ''}
     ${cta ? html`<button type="button" class="btn btn--primary" ${raw(ctaAttr)}>${cta}</button>` : ''}
   </div>`;
