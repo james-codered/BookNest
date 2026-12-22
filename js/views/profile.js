@@ -20,6 +20,54 @@ export async function mount(root, _p, ctx) {
   const page = $('#pr', root);
   let info = { usage: null, quota: null, persisted: null }, eng = { pdf: false, epub: false, supported: true };
   let busy = '';
+  let authUser = null;
+  let googleClientId = '';
+  let googleScriptPromise = null;
+  async function loadGoogleIdentity() {
+    if (window.google && window.google.accounts && window.google.accounts.id) return;
+    if (!googleScriptPromise) googleScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true; script.defer = true;
+      script.onload = resolve; script.onerror = reject;
+      document.head.appendChild(script);
+    });
+    await googleScriptPromise;
+  }
+  async function setupGoogleButton() {
+    const host = $('#pr-google-button', page);
+    if (!host || !googleClientId || host.dataset.ready === 'true') return;
+    try {
+      await loadGoogleIdentity();
+      const target = $('#pr-google-button', page);
+      if (!target || target.dataset.ready === 'true') return;
+      window.google.accounts.id.initialize({ client_id: googleClientId, callback: async (response) => {
+        try {
+          const res = await fetch('/api/auth/google', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ credential: response.credential }), cache: 'no-store' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Google sign-in failed.');
+          authUser = data.user; render(); toast('Google account connected.');
+        } catch (err) { toast(err.message || 'Google sign-in failed.', { error: true }); }
+      }});
+      window.google.accounts.id.renderButton(target, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 260 });
+      target.dataset.ready = 'true';
+    } catch { if (host) host.textContent = 'Google sign-in could not load. Check your connection.'; }
+  }
+  async function refreshAuth() {
+    try {
+      const results = await Promise.all([fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' }), fetch('/api/auth/config', { cache: 'no-store' })]);
+      const me = await results[0].json(); const config = await results[1].json();
+      authUser = me.user || null; googleClientId = String(config.clientId || '');
+    } catch { authUser = null; googleClientId = ''; }
+    render();
+  }
+  async function signOut() {
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+      if (!res.ok) throw new Error('Could not sign out.');
+      authUser = null; render(); toast('Signed out of BookNest AI.');
+    } catch (err) { toast(err.message || 'Sign-out failed.', { error: true }); }
+  }
 
   async function refreshInfo() { info = await storageInfo(); eng = await engineStatus(); render(); }
 
@@ -42,6 +90,11 @@ export async function mount(root, _p, ctx) {
     setHTML(page, html`
       <a class="backlink" href="#/home">${raw(icon('chevron-left', 18))}Home</a>
       <header class="screen-head"><div><h1 class="display">Profile</h1></div></header>
+
+      <section class="card stack" aria-label="BookNest AI account">
+        <div><span class="kicker">BookNest AI</span><p class="small muted mt-1">Sign in with Google to use BookNest’s AI reading tools.</p></div>
+        ${authUser ? html`<div class="row row--between" style="gap:12px;align-items:center"><div><strong>${esc(authUser.name || 'Signed in')}</strong><p class="small muted">${esc(authUser.email || '')}</p></div><button type="button" class="btn btn--secondary btn--sm" data-auth-signout>Sign out</button></div>` : html`<div id="pr-google-button"></div>${googleClientId ? '' : '<p class="small muted">Sign-in will appear after server configuration.</p>'}`}
+      </section>
 
       <section class="card stack"><label class="field"><span class="field__label">Your name</span><input class="input" id="pr-name" maxlength="40" value="${s.name}" autocomplete="given-name" placeholder="How should BookNest greet you?"></label>
         <div class="field"><span class="field__label">Daily reading goal</span>${minutesPicker(s.dailyMinutes, { name: 'goal' })}</div></section>
@@ -102,12 +155,14 @@ export async function mount(root, _p, ctx) {
       <section class="about"><div class="section-head"><span class="kicker">About BookNest</span></div>
         <button type="button" class="logo logo--about" id="about-logo" aria-label="BookNest">${raw(logoMark(28))}<span>BookNest</span></button>
         <p class="small muted">Version ${APP_VERSION} · PDF.js ${VERSIONS.pdfjs} · EPUB.js ${VERSIONS.epubjs}</p>
-        <p class="small mt-3"><strong>Where your data lives.</strong> Books, notes, highlights, positions and history are stored in this browser’s database on this device. Nothing is uploaded; there is no account and no sync. Moving to another phone means making a backup here and restoring it there. If you clear the browser’s site data or uninstall it without a backup, the data is gone.</p>
+        <p class="small mt-3"><strong>Where your data lives.</strong> Books, notes, highlights, positions and reading history stay in this browser’s database on this device; signing in does not upload or sync your library. When you actively use an AI feature, the text and notes submitted for that request are sent to Google’s Gemini service to generate a response. Moving to another phone still requires a backup here and restore there.</p>
         <p class="small muted mt-2">Your own files stay yours. BookNest only reads PDFs and EPUBs you add and does not supply books or covers.</p></section>`);
     logoEgg($('#about-logo', page));
+    if (!authUser && googleClientId) setupGoogleButton();
     bindMinutes(page, (m) => setSettings({ dailyMinutes: m }), 'goal');
   }
-  render(); refreshInfo();
+  render(); refreshInfo(); refreshAuth();
+  delegate(page, 'click', '[data-auth-signout]', signOut);
   ctx.onData(render, ['books', 'notes', 'highlights', 'sessions', 'studySessions', 'voiceNotes']);
 
   delegate(page, 'click', '[data-v]', (_e, b) => {
