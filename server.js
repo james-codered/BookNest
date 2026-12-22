@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as webpush from 'web-push';
 import { GoogleGenAI } from '@google/genai';
+import { OAuth2Client } from 'google-auth-library';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -501,9 +502,113 @@ function sendAiError(res, err) {
   return res.status(mapped.status).json({ code: mapped.code, error: mapped.error });
 }
 
+/* ---------- Google sign-in and signed BookNest sessions ---------- */
+const googleOAuthClient = new OAuth2Client();
+const SESSION_COOKIE = 'booknest_session';
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+
+function sessionSecret() {
+  const secret = String(process.env.BOOKNEST_SESSION_SECRET || '');
+  return secret.length >= 32 ? secret : '';
+}
+
+function signSession(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', sessionSecret()).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+
+function readSession(req) {
+  const rawCookie = String(req.headers.cookie || '');
+  const match = rawCookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(SESSION_COOKIE + '='));
+  if (!match || !sessionSecret()) return null;
+  const token = match.slice(SESSION_COOKIE.length + 1);
+  if (token.length > 4096) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, signature] = parts;
+  const expected = crypto.createHmac('sha256', sessionSecret()).update(body).digest();
+  let actual;
+  try { actual = Buffer.from(signature, 'base64url'); } catch { return null; }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!payload?.sub || !payload?.email || !Number.isFinite(payload.exp) || Date.now() >= payload.exp) return null;
+    return { sub: payload.sub, email: payload.email, name: payload.name || '' };
+  } catch { return null; }
+}
+
+function sameOriginRequest(req) {
+  const origin = req.get('origin');
+  if (!origin) return false;
+  try { return new URL(origin).host === req.get('host'); } catch { return false; }
+}
+
+function requireBookNestSession(req, res, next) {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ code: 'sign_in_required', error: 'Sign in with Google to use BookNest AI.' });
+  req.bookNestUser = user;
+  next();
+}
+
+app.get('/api/auth/config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ user: readSession(req) });
+});
+
+app.post('/api/auth/google', async (req, res) => {
+  if (!sameOriginRequest(req)) return res.status(403).json({ error: 'Invalid sign-in request origin.' });
+  if (!enforceRateLimit(res, [['google-auth-ip', req.ip || 'unknown', 12, 60_000]])) return;
+  const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  if (!clientId || !sessionSecret()) {
+    return res.status(503).json({ error: 'Google sign-in is not configured on this server yet.' });
+  }
+  const credential = typeof req.body?.credential === 'string' ? req.body.credential : '';
+  if (!credential || credential.length > 12_000) {
+    return res.status(400).json({ error: 'Google did not provide a valid sign-in credential.' });
+  }
+  try {
+    const ticket = await googleOAuthClient.verifyIdToken({ idToken: credential, audience: clientId });
+    const claims = ticket.getPayload();
+    if (!claims?.sub || !claims?.email || claims.email_verified !== true) {
+      return res.status(401).json({ error: 'Use a Google account with a verified email address.' });
+    }
+    const user = {
+      sub: String(claims.sub),
+      email: String(claims.email).slice(0, 254),
+      name: String(claims.name || '').slice(0, 100),
+    };
+    const cookie = signSession({ ...user, exp: Date.now() + SESSION_MAX_AGE_MS });
+    res.cookie(SESSION_COOKIE, cookie, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: SESSION_MAX_AGE_MS,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ user: { email: user.email, name: user.name } });
+  } catch (err) {
+    console.warn('[auth] Google token verification failed:', String(err?.message || 'verification error').slice(0, 180));
+    return res.status(401).json({ error: 'Google sign-in could not be verified. Please try again.' });
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  if (!sameOriginRequest(req)) return res.status(403).json({ error: 'Invalid sign-out request origin.' });
+  res.clearCookie(SESSION_COOKIE, { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+  res.json({ ok: true });
+});
+
 /* ---------- Express API routes ---------- */
 app.use('/api/ai', express.json({ limit: '96kb' }));
 app.use(express.json({ limit: '16kb' }));
+app.use('/api/ai', requireBookNestSession);
 
 app.get('/api/ai/status', (req, res) => {
   if (!enforceRateLimit(res, [['ai-status-ip', req.ip || 'unknown', 60, 60_000]])) return;
