@@ -561,7 +561,7 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ user: readSession(req) });
 });
 
-app.post('/api/auth/google', async (req, res) => {
+app.post('/api/auth/google', express.json({ limit: '16kb' }), async (req, res) => {
   if (!sameOriginRequest(req)) return res.status(403).json({ error: 'Invalid sign-in request origin.' });
   if (!enforceRateLimit(res, [['google-auth-ip', req.ip || 'unknown', 12, 60_000]])) return;
   const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
