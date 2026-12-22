@@ -93,7 +93,7 @@ export async function mount(root, _p, ctx) {
 
       <section class="card stack" aria-label="BookNest AI account">
         <div><span class="kicker">BookNest AI</span><p class="small muted mt-1">Sign in with Google to use BookNest’s AI reading tools.</p></div>
-        ${authUser ? html`<div class="row row--between" style="gap:12px;align-items:center"><div><strong>${esc(authUser.name || 'Signed in')}</strong><p class="small muted">${esc(authUser.email || '')}</p></div><button type="button" class="btn btn--secondary btn--sm" data-auth-signout>Sign out</button></div>` : html`<div id="pr-google-button"></div>${googleClientId ? '' : '<p class="small muted">Sign-in will appear after server configuration.</p>'}`}
+        ${raw(authUser ? '<div class="row row--between" style="gap:12px;align-items:center"><div><strong>' + esc(authUser.name || 'Signed in') + '</strong><p class="small muted">' + esc(authUser.email || '') + '</p></div><button type="button" class="btn btn--secondary btn--sm" data-auth-signout>Sign out</button></div>' : '<div id="pr-google-button"></div>' + (googleClientId ? '' : '<p class="small muted">Sign-in will appear after server configuration.</p>'))}
       </section>
 
       <section class="card stack"><label class="field"><span class="field__label">Your name</span><input class="input" id="pr-name" maxlength="40" value="${s.name}" autocomplete="given-name" placeholder="How should BookNest greet you?"></label>
