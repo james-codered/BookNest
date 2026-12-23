@@ -1129,6 +1129,14 @@ app.get('/manifest.json', (_req, res) => {
   res.sendFile(path.join(__dirname, 'manifest.json'));
 });
 
+/* Android Trusted Web Activity domain verification. This one public file is
+   explicitly allowed; other dotfiles remain blocked below. */
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, '.well-known', 'assetlinks.json'), { dotfiles: 'allow' });
+});
+
 app.get('/sw.js', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'sw.js'));
