@@ -24,5 +24,6 @@
     {
       "value": "34:0C:FD:DF:9D:24:5A:39:BB:A6:7B:79:4C:CD:E6:3B:50:8C:A6:06:90:B8:6F:72:2E:54:D6:7C:F9:0D:3D:D0"
     }
-  ]
+  ],
+  "splashScreenFadeOutDuration": 300
 }
