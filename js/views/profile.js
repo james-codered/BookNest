@@ -128,20 +128,29 @@ export async function mount(root, _p, ctx) {
           </div>
         </div></section>
 
-      <section><div class="section-head"><span class="kicker">Backup</span></div>
-        ${hasData && (since === null || since > 14) ? html`<div class="notice">${raw(icon('shield-check', 18))}<span>${since === null ? 'You haven’t backed up yet.' : `Your last backup was ${since} days ago.`} Your library lives only on this device, so a backup is your safety net.</span></div>` : ''}
-        <p class="small muted mt-2">${s.lastBackupAt ? 'Last backup: ' + fmtDate(s.lastBackupAt, true) : 'No backup made yet.'}</p>
-        <div class="stack mt-3">
-          <button type="button" class="btn btn--secondary btn--block" data-export-zip ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}${busy === 'zip' ? 'Preparing…' : 'Full backup (.zip, with books & audio)'}</button>
-          <button type="button" class="btn btn--secondary btn--block" data-export-json ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}Notes &amp; progress only (.json, small)</button>
-          <button type="button" class="btn btn--secondary btn--block" data-restore ${busy ? 'disabled' : ''}>${raw(icon('upload', 18))}${busy === 'restore' ? 'Restoring…' : 'Restore from a backup'}</button></div>
-        <p class="small muted mt-3">Restoring merges: nothing here is deleted, and a backed-up item replaces the one on this device only when it’s newer. A .zip backup includes book files and voice recordings; a .json restore keeps the file small and leaves large book files and voice audio out.</p></section>
-
-      <section><div class="section-head"><span class="kicker">Storage on this device</span></div>
-        <dl class="kv"><div><dt>Books</dt><dd>${counts.books}</dd></div><div><dt>Voice reflections</dt><dd>${counts.voices}</dd></div><div><dt>Used</dt><dd>${info.usage != null ? bytes(info.usage) + (info.quota ? ' of ' + bytes(info.quota) : '') : 'unknown'}</dd></div>
-          <div><dt>Protected from clean-up</dt><dd>${info.persisted === null ? 'unknown' : info.persisted ? 'Yes' : 'Not guaranteed'}</dd></div>
-          ${store.unsavedCount() ? html`<div><dt>Waiting to save</dt><dd>${store.unsavedCount()} item(s) — will retry</dd></div>` : ''}</dl>
-        ${info.persisted === false ? html`<button type="button" class="btn btn--secondary btn--sm mt-3" data-persist>Ask the browser to protect my data</button><p class="small muted mt-2">Chrome may decide. Installing BookNest to your home screen makes this more likely.</p>` : ''}</section>
+      <details class="card stack">
+        <summary class="row row--between" style="cursor:pointer;list-style:none;align-items:center">
+          <div><strong>Data &amp; Backup</strong><p class="small muted mt-1">${s.lastBackupAt ? 'Last backup: ' + fmtDate(s.lastBackupAt, true) : 'Protect your library and manage saved data.'}</p></div>
+          ${raw(icon('chevron-down', 18))}
+        </summary>
+        <section class="stack">
+          <div class="section-head"><span class="kicker">Backup &amp; restore</span></div>
+          ${hasData && (since === null || since > 14) ? html`<div class="notice">${raw(icon('shield-check', 18))}<span>${since === null ? 'You haven’t backed up yet.' : `Your last backup was ${since} days ago.`} Your library is stored on this device. A backup helps protect it if you change phones.</span></div>` : ''}
+          <div class="stack mt-2">
+            <button type="button" class="btn btn--secondary btn--block" data-export-zip ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}${busy === 'zip' ? 'Preparing…' : 'Full backup (books &amp; audio)'}</button>
+            <button type="button" class="btn btn--secondary btn--block" data-export-json ${busy ? 'disabled' : ''}>${raw(icon('download', 18))}Notes &amp; progress only (small file)</button>
+            <button type="button" class="btn btn--secondary btn--block" data-restore ${busy ? 'disabled' : ''}>${raw(icon('upload', 18))}${busy === 'restore' ? 'Restoring…' : 'Restore from a backup'}</button>
+          </div>
+          <p class="small muted">Restoring merges your backup with this device. Existing items are not automatically deleted.</p>
+        </section>
+        <section class="stack">
+          <div class="section-head"><span class="kicker">Storage on this device</span></div>
+          <dl class="kv"><div><dt>Books</dt><dd>${counts.books}</dd></div><div><dt>Voice reflections</dt><dd>${counts.voices}</dd></div><div><dt>Used</dt><dd>${info.usage != null ? bytes(info.usage) + (info.quota ? ' of ' + bytes(info.quota) : '') : 'unknown'}</dd></div>
+            <div><dt>Protected from clean-up</dt><dd>${info.persisted === null ? 'unknown' : info.persisted ? 'Yes' : 'Not guaranteed'}</dd></div>
+            ${store.unsavedCount() ? html`<div><dt>Waiting to save</dt><dd>${store.unsavedCount()} item(s) — will retry</dd></div>` : ''}</dl>
+          ${info.persisted === false ? html`<button type="button" class="btn btn--secondary btn--sm mt-3" data-persist>Ask the browser to protect my data</button><p class="small muted mt-2">Your browser decides whether it can protect local data from clean-up.</p>` : ''}
+        </section>
+      </details>
 
       <section><div class="section-head"><span class="kicker">Offline reading</span></div>
         <dl class="kv"><div><dt>PDF reader</dt><dd>${eng.pdf ? 'Saved for offline' : 'Downloads on first use'}</dd></div><div><dt>EPUB reader</dt><dd>${eng.epub ? 'Saved for offline' : 'Downloads on first use'}</dd></div></dl>
