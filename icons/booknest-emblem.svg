@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+ <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0bd"/><stop offset=".28" stop-color="#dca94e"/><stop offset=".62" stop-color="#98621b"/><stop offset="1" stop-color="#f3d48a"/></linearGradient>
+ <linearGradient id="page" x1="0" y1="0" x2=".2" y2="1"><stop stop-color="#fff8e8"/><stop offset=".55" stop-color="#e8d7b3"/><stop offset="1" stop-color="#b78a48"/></linearGradient>
+ <linearGradient id="wing" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f9df9c"/><stop offset=".5" stop-color="#c58b31"/><stop offset="1" stop-color="#704312"/></linearGradient>
+ <radialGradient id="bg"><stop stop-color="#24211c"/><stop offset="1" stop-color="#08090b"/></radialGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>
+</defs>
+<rect width="512" height="512" rx="104" fill="url(#bg)"/>
+<rect x="20" y="20" width="472" height="472" rx="88" fill="none" stroke="#b98534" stroke-opacity=".42" stroke-width="2"/>
+<circle cx="256" cy="245" r="198" fill="none" stroke="#d5a34d" stroke-opacity=".28" stroke-width="2"/>
+<circle cx="256" cy="245" r="185" fill="none" stroke="#f6d99a" stroke-opacity=".12"/>
+<ellipse cx="256" cy="383" rx="162" ry="18" fill="#000" opacity=".7" filter="url(#shadow)"/>
+<!-- open book, layered lower pages -->
+<path d="M76 315 Q160 282 250 343 Q256 348 262 343 Q352 282 436 315 L426 383 Q345 359 262 402 Q256 405 250 402 Q167 359 86 383Z" fill="#100e0b" stroke="#9b6b29" stroke-width="3"/>
+<path d="M78 301 Q164 271 252 334 L252 390 Q165 345 84 369Z" fill="url(#wing)" stroke="#e7bd6c" stroke-width="2"/>
+<path d="M434 301 Q348 271 260 334 L260 390 Q347 345 428 369Z" fill="url(#wing)" stroke="#e7bd6c" stroke-width="2"/>
+<path d="M88 290 Q168 261 252 324 L252 372 Q171 334 91 353Z" fill="url(#page)" stroke="#fff0c8" stroke-width="2"/>
+<path d="M424 290 Q344 261 260 324 L260 372 Q341 334 421 353Z" fill="url(#page)" stroke="#fff0c8" stroke-width="2"/>
+<path d="M98 281 Q176 253 252 316 L252 354 Q177 320 100 337Z" fill="#f8edda" opacity=".9"/>
+<path d="M414 281 Q336 253 260 316 L260 354 Q335 320 412 337Z" fill="#f8edda" opacity=".9"/>
+<path d="M256 335 L256 399" stroke="#5e3a13" stroke-width="5"/>
+<!-- page line engraving -->
+<g fill="none" stroke="#a87a38" stroke-opacity=".55" stroke-width="2">
+<path d="M111 302 Q176 283 238 333"/><path d="M104 316 Q173 297 238 345"/><path d="M401 302 Q336 283 274 333"/><path d="M408 316 Q339 297 274 345"/>
+</g>
+<!-- bookmark -->
+<path d="M337 328 L373 328 L373 418 L355 402 L337 418Z" fill="url(#gold)" stroke="#704717" stroke-width="2"/>
+<!-- rising bird / flame-like page spirit -->
+<path d="M246 286 C220 253 193 217 178 177 C214 201 245 203 273 188 C300 173 317 148 331 119 C344 154 343 185 327 213 C313 239 289 260 270 285 C265 292 255 294 246 286Z" fill="url(#wing)" stroke="#f5d58c" stroke-width="3"/>
+<path d="M254 273 C246 235 239 208 211 183 C241 195 268 184 287 161 C293 194 282 226 254 273Z" fill="#f8dfa6" opacity=".75"/>
+<path d="M272 273 C301 247 325 221 339 184 C346 218 330 249 302 275 C290 286 279 286 272 273Z" fill="url(#gold)" stroke="#e9c47d" stroke-width="2"/>
+<!-- head and beak -->
+<path d="M302 169 C312 145 334 137 354 148 C369 157 371 176 359 190 C345 205 321 199 310 187Z" fill="url(#gold)" stroke="#f5d58c" stroke-width="2"/>
+<path d="M357 158 L389 150 L363 174Z" fill="#dca94e"/>
+<circle cx="345" cy="159" r="3.5" fill="#21170b"/>
+<!-- feather accents -->
+<g fill="none" stroke="#f9e2ad" stroke-width="2" stroke-linecap="round" opacity=".8">
+<path d="M194 185 Q230 206 253 244"/><path d="M211 211 Q238 222 256 257"/><path d="M229 236 Q247 246 261 269"/>
+</g>
+<path d="M256 294 Q248 312 256 333" fill="none" stroke="#e7bd6c" stroke-width="3"/>
+</svg>
