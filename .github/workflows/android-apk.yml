@@ -35,6 +35,7 @@ jobs:
 
       - name: Configure Bubblewrap
         run: |
+          mkdir -p "$ANDROID_HOME/bin"
           mkdir -p "$HOME/.bubblewrap"
           printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
 
