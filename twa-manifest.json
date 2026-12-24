@@ -1,0 +1,28 @@
+{
+  "appVersion": "2.0.0",
+  "appVersionCode": 1,
+  "backgroundColor": "#0D0D0F",
+  "display": "standalone",
+  "enableNotifications": true,
+  "host": "booknest-app-p2ul.onrender.com",
+  "iconUrl": "https://booknest-app-p2ul.onrender.com/icons/icon-512.png",
+  "maskableIconUrl": "https://booknest-app-p2ul.onrender.com/icons/icon-maskable-512.png",
+  "name": "BookNest",
+  "launcherName": "BookNest",
+  "navigationColor": "#0D0D0F",
+  "navigationColorDark": "#0D0D0F",
+  "orientation": "portrait",
+  "packageId": "com.jamessamuel.booknest",
+  "signingKey": {
+    "path": "./booknest-release.jks",
+    "alias": "booknest"
+  },
+  "startUrl": "/index.html#/home",
+  "themeColor": "#0D0D0F",
+  "themeColorDark": "#0D0D0F",
+  "fingerprints": [
+    {
+      "value": "34:0C:FD:DF:9D:24:5A:39:BB:A6:7B:79:4C:CD:E6:3B:50:8C:A6:06:90:B8:6F:72:2E:54:D6:7C:F9:0D:3D:D0"
+    }
+  ]
+}
