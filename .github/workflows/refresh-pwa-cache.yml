@@ -1,0 +1,39 @@
+name: Refresh PWA cache version
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'manifest.json'
+      - 'css/**'
+      - 'js/**'
+      - 'icons/**'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-cache-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update service worker cache version
+        shell: bash
+        run: |
+          VERSION="release-${GITHUB_SHA::12}"
+          sed -i "s/^const VERSION = .*/const VERSION = '${VERSION}';/" sw.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sw.js
+          if git diff --cached --quiet; then
+            echo "Service worker version is already current."
+            exit 0
+          fi
+          git commit -m "chore(pwa): refresh app shell cache version"
+          git push
