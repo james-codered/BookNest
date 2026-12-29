@@ -7,7 +7,7 @@
      which this worker never deletes.
    Bump VERSION whenever any file in PRECACHE changes. */
 
-const VERSION = 'v2.2.1-living-ai';
+const VERSION = 'v2.2.2-safe-updates';
 const SHELL = 'booknest-shell-' + VERSION;
 const FONTS = 'booknest-fonts-v1';
 
@@ -71,8 +71,12 @@ self.addEventListener('install', (e) => {
     const cache = await caches.open(SHELL);
     // Individually, so one missing file can't stop the worker from installing.
     await Promise.all(PRECACHE.map(async (u) => { try { await cache.add(new Request(u, { cache: 'reload' })); } catch (err) { console.warn('[sw] precache miss', u); } }));
-    await self.skipWaiting();
+    // Keep an updated worker waiting until the user chooses to reload.
   })());
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data?.type === 'bn:activate-update') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
