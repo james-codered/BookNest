@@ -1,5 +1,6 @@
 /* BookNest 2.0 — Client wrapper for server-side Gemini AI endpoints.
    Never holds API keys in the browser; never fabricates mock responses when offline or unconfigured. */
+import { track } from './analytics.js';
 
 const DEFAULT_TIMEOUT_MS = 65_000;
 
@@ -33,6 +34,13 @@ async function aiRequest(path, { method = 'GET', body = null, timeoutMs = DEFAUL
       err.code = data?.code || (res.status === 503 ? 'ai_not_configured' : res.status === 429 ? 'rate_limited' : 'ai_error');
       throw err;
     }
+    const aiFeature = {
+      '/api/ai/understand-check': 'understand_check',
+      '/api/ai/ask-book': 'ask_book',
+      '/api/ai/knowledge-studio': 'knowledge_studio',
+      '/api/ai/reading-intelligence': 'reading_intelligence',
+    }[path];
+    if (aiFeature) track('ai_feature_used', { feature: aiFeature });
     return data;
   } catch (e) {
     if (e?.name === 'AbortError') {
