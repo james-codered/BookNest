@@ -7,7 +7,7 @@
      which this worker never deletes.
    Bump VERSION whenever any file in PRECACHE changes. */
 
-const VERSION = 'v2.2.2-safe-updates';
+const VERSION = 'v2.2.3-analytics';
 const SHELL = 'booknest-shell-' + VERSION;
 const FONTS = 'booknest-fonts-v1';
 
@@ -26,6 +26,7 @@ const PRECACHE = [
   'icons/icon.svg',
   'index.html',
   'js/ai.js',
+  'js/analytics.js',
   'js/backup.js',
   'js/chimes.js',
   'js/db.js',
