@@ -174,17 +174,61 @@ async function boot() {
   requestPersistence(); // ask the browser not to evict our data under storage pressure
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('sw.js').then(() => {
+    let updatePromptShown = false;
+    let reloadAfterUpdate = false;
+    let swRegistration = null;
+
+    const offerAppUpdate = () => {
+      if (!swRegistration?.waiting || !navigator.serviceWorker.controller || updatePromptShown) return;
+      updatePromptShown = true;
+      toast('A new version of BookNest is ready. Reload when you are ready.', {
+        duration: 0,
+        action: 'Reload',
+        onAction: () => {
+          reloadAfterUpdate = true;
+          swRegistration.waiting?.postMessage({ type: 'bn:activate-update' });
+        },
+      });
+    };
+
+    const checkForAppUpdate = () => {
+      if (navigator.onLine && swRegistration) swRegistration.update().catch(() => {});
+    };
+
+    navigator.serviceWorker.register('sw.js').then((registration) => {
+      swRegistration = registration;
+      offerAppUpdate();
+
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed') offerAppUpdate();
+        });
+      });
+
+      // Check in the background; never delay opening the app for an update check.
+      checkForAppUpdate();
+
       if (getSettings().reminders?.enabled && navigator.onLine) {
         import('./reminders.js').then((m) => m.syncPushSubscription()).catch(() => {});
       }
     }).catch((e) => console.warn('[sw]', e));
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloadAfterUpdate) location.reload();
+    });
     navigator.serviceWorker.addEventListener('message', (e) => {
       if (e.data?.type === 'bn:navigate' && e.data.hash) go(e.data.hash);
       else if (e.data?.type === 'bn:snoozed' && e.data.until) {
         import('./settings.js').then((m) => m.setSettings({ reminders: { snoozedUntil: e.data.until } })).catch(() => {});
       }
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkForAppUpdate();
+    });
+    window.addEventListener('online', checkForAppUpdate);
   }
 
   const unlockOnce = () => { chimes.unlockAudio(); };
