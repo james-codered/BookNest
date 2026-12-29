@@ -69,7 +69,8 @@ function ensureReaderLabel() {
 export function flushQueuedEvents() {
   try {
     const client = typeof window !== 'undefined' ? window.posthog : null;
-    if (!client || !client.__loaded || typeof client.capture !== 'function') return;\n    ensureReaderLabel();
+    if (!client || !client.__loaded || typeof client.capture !== 'function') return;
+    ensureReaderLabel();
     const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
     localStorage.removeItem(QUEUE_KEY);
     for (const event of queue) {
@@ -85,7 +86,10 @@ export function track(eventName, properties = {}) {
     const event = cleanEvent(eventName, properties);
     if (!event) return;
     const client = typeof window !== 'undefined' ? window.posthog : null;
-    if (client && client.__loaded && typeof client.capture === 'function') {\n      ensureReaderLabel();\n      client.capture(event.eventName, event.properties);\n    }
+    if (client && client.__loaded && typeof client.capture === 'function') {
+      ensureReaderLabel();
+      client.capture(event.eventName, event.properties);
+    }
     else queueEvent(event);
   } catch {
     // Analytics must never interrupt reading or app startup.
