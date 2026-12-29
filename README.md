@@ -1,8 +1,8 @@
 # BookNest 1.2.0
 
-A private reading and learning companion for your phone. Import PDF and EPUB files you own, read them in a
+A reading and learning companion for your phone. Import PDF and EPUB files you own, read them in a
 calm reader, keep your place automatically, and build a reading habit with a plan, a timer, a journal and recall.
-No account, no server, nothing uploaded.
+Your library stays on your device; limited anonymous usage analytics help improve BookNest. AI requests are sent to the configured AI service when you use those features.
 
 ## Run it on Android (Termux) — copy and paste
 
@@ -76,6 +76,15 @@ Opening a PDF starts a **reading session** automatically. The footer shows **Fin
   crash or browser restart brings you back to the same page. A running timer is restored (paused). Unsaved
   journal text is kept as a draft.
 
+### Anonymous usage analytics
+
+BookNest sends a limited set of anonymous product-usage events to PostHog: app opens, feature screens visited,
+reading-timer starts/completions, and AI feature categories used. A random browser/device identifier supports
+return-visit and lifecycle measurement. No book titles, filenames, book contents, journal entries, notes, highlights,
+voice recordings, or AI prompts/responses are sent as analytics. Analytics is best-effort and only transmits when
+connectivity is available; core reading and local data remain available offline. PostHog may process basic network
+information when receiving events. See [PostHog privacy information](https://posthog.com/privacy).
+
 ## What each file is, and where it goes
 
 Everything stays in one folder, `booknest/`, exactly as in the zip:
@@ -89,6 +98,7 @@ booknest/README.md             this file
 booknest/icons/*               app icons
 booknest/css/tokens.css base.css components.css screens.css reader.css
 booknest/js/main.js            boot, router, tab bar, mini timer
+booknest/js/analytics.js        privacy-limited anonymous usage events
 booknest/js/db.js store.js settings.js util.js icons.js ui.js widgets.js egg.js
 booknest/js/timer.js stats.js importer.js backup.js engines.js
 booknest/js/study.js           reading-session rules (pages, time, idle)
