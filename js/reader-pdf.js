@@ -107,17 +107,27 @@ export class PdfReader {
   }
 
   /* ---------- zoom ---------- */
-  async setZoom(z) {
+  async setZoom(z, anchor = null) {
     const nz = clamp(z, MIN_ZOOM, MAX_ZOOM);
     if (Math.abs(nz - this.zoom) < 0.01) { this._applyTouchAction(); return; }
     const sc = this.scroll;
+    const oldZoom = this.zoom;
     const cx = sc.scrollWidth ? (sc.scrollLeft + sc.clientWidth / 2) / sc.scrollWidth : 0.5;
     const cy = sc.scrollHeight ? (sc.scrollTop + sc.clientHeight / 2) / sc.scrollHeight : 0.5;
     this.zoom = nz;
     this._applyTouchAction();
     await this.render();
-    sc.scrollLeft = cx * sc.scrollWidth - sc.clientWidth / 2;
-    sc.scrollTop = cy * sc.scrollHeight - sc.clientHeight / 2;
+    if (anchor) {
+      const ratio = nz / oldZoom;
+      const rect = sc.getBoundingClientRect();
+      const localX = anchor.clientX - rect.left;
+      const localY = anchor.clientY - rect.top;
+      sc.scrollLeft = this.sizer.offsetLeft + anchor.x * ratio - localX;
+      sc.scrollTop = this.sizer.offsetTop + anchor.y * ratio - localY;
+    } else {
+      sc.scrollLeft = cx * sc.scrollWidth - sc.clientWidth / 2;
+      sc.scrollTop = cy * sc.scrollHeight - sc.clientHeight / 2;
+    }
     this.cb.onZoom && this.cb.onZoom(this.zoom);
   }
   zoomIn() { return this.setZoom(Math.round((this.zoom + 0.25) * 4) / 4); }
@@ -184,15 +194,35 @@ export class PdfReader {
     this._ro.observe(this.stage);
   }
   _dist() { const [a, b] = [...this._pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; }
-  _beginPinch() { this._start = null; this._pinch = { d0: this._dist(), z0: this.zoom, ratio: 1 }; }
+  _beginPinch() {
+    this._start = null;
+    const points = [...this._pointers.values()];
+    const midX = (points[0].x + points[1].x) / 2;
+    const midY = (points[0].y + points[1].y) / 2;
+    const rect = this.sizer.getBoundingClientRect();
+    this._pinch = {
+      d0: this._dist(), z0: this.zoom, ratio: 1,
+      startMidX: midX, startMidY: midY, midX, midY,
+      anchorX: midX - rect.left, anchorY: midY - rect.top,
+    };
+  }
   _updatePinch() {
-    const p = this._pinch; p.ratio = clamp(this._dist() / p.d0, MIN_ZOOM / p.z0, MAX_ZOOM / p.z0);
-    this.sizer.style.transform = `scale(${p.ratio})`; this.sizer.style.transformOrigin = 'center center';
+    const p = this._pinch;
+    const points = [...this._pointers.values()];
+    const midX = (points[0].x + points[1].x) / 2;
+    const midY = (points[0].y + points[1].y) / 2;
+    p.midX = midX; p.midY = midY;
+    p.ratio = clamp(this._dist() / p.d0, MIN_ZOOM / p.z0, MAX_ZOOM / p.z0);
+    const dx = midX - p.startMidX, dy = midY - p.startMidY;
+    this.sizer.style.transformOrigin = `${p.anchorX}px ${p.anchorY}px`;
+    this.sizer.style.transform = `translate(${dx}px, ${dy}px) scale(${p.ratio})`;
   }
   _endPinch() {
     const p = this._pinch; this._pinch = null; this._start = null;
     this.sizer.style.transform = '';
-    this.setZoom(p.z0 * p.ratio);
+    this.setZoom(p.z0 * p.ratio, {
+      x: p.anchorX, y: p.anchorY, clientX: p.midX, clientY: p.midY,
+    });
   }
 
   destroy() {
