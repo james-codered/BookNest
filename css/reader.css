@@ -107,7 +107,7 @@
 .epub__host .epub-container { margin: 0 auto; }
 
 /* PDF: one page at a time, centred; zoomed pages pan inside .pdf__scroll */
-.pdf__scroll { position: absolute; inset: 0; overflow: auto; display: block; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+.pdf__scroll { position: absolute; inset: 0; overflow: auto; display: grid; justify-content: center; align-content: start; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
 .pdf__scroll::-webkit-scrollbar { display: none; }
 .pdf__sizer { margin: 8px auto; position: relative; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); background: #fff; }
 .pdf__canvas { display: block; }
