@@ -9,6 +9,7 @@ import * as chimes from './chimes.js';
 import * as voice from './voice.js';
 import { requestPersistence } from './db.js';
 import { toast, closeAllSheets } from './ui.js';
+import { track } from './analytics.js';
 
 const TABS = [
   { id: 'home', label: 'Home', icon: 'home', href: '#/home' },
@@ -97,6 +98,8 @@ async function renderRoute() {
   window.scrollTo(0, ROOT_KEYS.has(route.key) ? scrollMemory.get(hash) || 0 : 0);
   viewEl.focus({ preventScroll: true });
   renderMiniTimer();
+  const analyticsFeature = route.key === 'read' ? 'reader' : route.key === 'book' ? 'library' : route.key === 'mind' ? null : route.key;
+  if (analyticsFeature) track('feature_viewed', { feature: analyticsFeature });
 }
 
 /* ---------- tab bar ---------- */
@@ -127,7 +130,8 @@ timer.timerBus.on('change', renderMiniTimer);
 timer.timerBus.on('tick', (s) => { const el = mini.querySelector('[data-mini-time]'); if (el) el.textContent = fmtClock(s.remaining); });
 
 /* A finished session opens the “what do you remember?” sheet, wherever the reader is. */
-timer.timerBus.on('ended', async ({ session }) => {
+timer.timerBus.on('ended', async ({ session, completed }) => {
+  track('reading_timer_completed', { duration_minutes: (session?.seconds || 0) / 60, completed: !!completed });
   try { const m = await import('./views/recall.js'); m.openSessionEnd(session); } catch (e) { console.error(e); toast('Session saved.'); }
 });
 
@@ -160,6 +164,11 @@ async function boot() {
     return;
   }
   timer.recover();
+  let analyticsTimerWasActive = timer.snapshot().status !== 'idle';
+  timer.timerBus.on('change', (snap) => {
+    if (snap.status === 'running' && !analyticsTimerWasActive) track('reading_timer_started');
+    analyticsTimerWasActive = snap.status !== 'idle';
+  });
   buildTabs();
 
   if (!getSettings().onboarded) {
@@ -169,6 +178,7 @@ async function boot() {
 
   window.addEventListener('hashchange', renderRoute);
   await renderRoute();
+  track('app_opened');
   $('#boot')?.remove();
 
   requestPersistence(); // ask the browser not to evict our data under storage pressure
