@@ -9,6 +9,7 @@ export const DEFAULTS = Object.freeze({
   dailyMinutes: 20,
   theme: 'dark',            // dark | light | system
   onboarded: false,
+  welcomeTourVersion: 0,          // first-run product introduction version
   pauseAway: true,          // pause the timer when the page is hidden
   alertOnFinish: true,      // vibrate + soft chime when a timer ends
   lastTimerMinutes: 20,
