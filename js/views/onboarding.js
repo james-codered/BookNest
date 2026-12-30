@@ -19,7 +19,7 @@ const INTRO = [
     eyebrow: 'Build a steady rhythm',
     title: 'Small reading sessions add up.',
     body: 'Turn good intentions into a routine you can actually keep.',
-    art: 'calendar-check',
+    art: 'plan',
     points: [
       ['Make a reading plan', 'Set a daily goal and plan time for the books that matter.'],
       ['See your progress', 'Use your reading history and insights to stay encouraged.'],
@@ -29,7 +29,7 @@ const INTRO = [
     eyebrow: 'Learn beyond the page',
     title: 'Keep the ideas that matter.',
     body: 'BookNest gives you tools to reflect on what you read and make it useful.',
-    art: 'brain',
+    art: 'lightbulb',
     points: [
       ['Write and remember', 'Save notes, journal entries and recall what you have learned.'],
       ['Explore with AI', 'Ask questions about your books and use learning tools when you need help.'],
@@ -67,7 +67,7 @@ export function run() {
           <h1 class="display onboard__title">${item.title}</h1>
           <p class="muted onboard__lead">${item.body}</p>
           <div class="onboard__features">
-            ${item.points.map(([title, body], i) => `<div class="onboard__feature"><span class="onboard__feature-num">0${i + 1}</span><div><strong>${title}</strong><p>${body}</p></div></div>`).join('')}
+            ${raw(item.points.map(([title, body], i) => `<div class="onboard__feature"><span class="onboard__feature-num">0${i + 1}</span><div><strong>${title}</strong><p>${body}</p></div></div>`).join(''))}
           </div>
           <div class="onboard__footer">
             <div class="onboard__dots" aria-label="Introduction page ${step + 1} of ${INTRO.length}">
