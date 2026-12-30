@@ -49,7 +49,7 @@ export function run() {
 
     const finish = () => {
       const name = el.querySelector('[name="name"]')?.value.trim().slice(0, 40) || '';
-      setSettings({ name, dailyMinutes: minutes, lastTimerMinutes: minutes, onboarded: true });
+      setSettings({ name, dailyMinutes: minutes, lastTimerMinutes: minutes, onboarded: true, welcomeTourVersion: 1 });
       el.remove();
       resolve();
     };
