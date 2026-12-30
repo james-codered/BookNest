@@ -171,7 +171,7 @@ async function boot() {
   });
   buildTabs();
 
-  if (!getSettings().onboarded || (getSettings().welcomeTourVersion || 0) < 1) {
+  if (!getSettings().onboarded || (getSettings().welcomeTourVersion || 0) < 2) {
     const m = await import('./views/onboarding.js');
     await m.run();
   }
