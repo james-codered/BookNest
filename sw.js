@@ -7,7 +7,7 @@
      which this worker never deletes.
    Bump VERSION whenever any file in PRECACHE changes. */
 
-const VERSION = 'release-df726f49ed5e';
+const VERSION = 'release-f76cf93cd1cd';
 const SHELL = 'booknest-shell-' + VERSION;
 const FONTS = 'booknest-fonts-v1';
 
